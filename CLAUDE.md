@@ -35,7 +35,8 @@ Every entry screen offers "Start your own auction" so one link serves everyone.
 - rooms.estimates is now always [] (column kept; schema unchanged).
 
 ## Live
-- https://mantaskova10.github.io/going-once/ (repo mantaskova10/going-once, Pages from main /). gh CLI at ~/.local/bin/gh.
+- https://goingonce-app.github.io/ (repo goingonce-app/goingonce-app.github.io, GitHub org goingonce-app owned by mantaskova10; Pages from main /). git remote `origin`. gh CLI at ~/.local/bin/gh.
+- The old address mantaskova10.github.io/going-once (remote `old-origin`) now only holds redirect pages to the new one (2026-12-10). Do not push the app there.
 
 ## Design
 Auction-house: dark background, gold accents, serif headings, dramatic on a projector. Phones mobile-first, big tap targets, one decision per screen, under 60 s, plain words. No login anywhere.

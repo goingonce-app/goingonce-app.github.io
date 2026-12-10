@@ -1,5 +1,7 @@
 # 🔨 Going Once
 
+**Live:** https://goingonce-app.github.io/
+
 **A live auction where your audience bids on the ads they'd trust most, without knowing who made them.**
 
 Your team puts 2–4 versions of one ad under the hammer (AI-made, hybrid, human-made). The audience joins on their phones by QR code or a 4-letter code, gets 100 points, and bids ad by ad without knowing who made which. The big screen calls *"Going once… going twice… SOLD!"*, then everyone, on the big screen and on their own phone, sees the winner and who made each version.

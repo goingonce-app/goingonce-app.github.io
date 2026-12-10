@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=4';
 
 /* Server clock sync. Devices' clocks can be off by many seconds, which would make
    countdowns disagree. Every Supabase response carries a Date header (1 s resolution);
@@ -167,3 +167,56 @@ export function startVideos(root = document) {
     v.play().then(showBtn).catch(() => { v.muted = true; v.play().catch(() => {}); showBtn(); });
   });
 }
+
+/* ---------- reveal maths, shared by host and phones ---------- */
+
+/** Everything the reveal needs, from the room and all its bids. */
+export function computeResults(r, bids) {
+  const totals = totalsByLot(bids, r.lots.length);
+  const shares = toShares(totals);
+  const grand = totals.reduce((a, b) => a + b, 0);
+  const winner = argmax(totals);
+  const teams = r.estimates.map(e => {
+    const diffs = e.split.map((g, i) => g - shares[i]);
+    const error = Math.round(diffs.reduce((a, d) => a + Math.abs(d), 0) / 2);
+    const pick = argmax(e.split);
+    // "Called it" = the lot this teammate rated highest really was (joint) top of the room.
+    return { ...e, diffs, error, pick, called: grand > 0 && totals[pick] === totals[winner] };
+  });
+  const bidders = new Set(bids.filter(b => b.points > 0).map(b => b.bidder)).size;
+  return { totals, shares, grand, winner, teams, bidders };
+}
+
+/** Three rule-based sentences for the end of the reveal (HTML; titles escaped). */
+export function auctioneerNotes(r, res) {
+  if (!res.grand) return ['No bids were placed, so the room gave no verdict. Run it again with a bigger crowd.'];
+  const out = [];
+  const w = r.lots[res.winner];
+  const hasAI = r.lots.some(l => l.maker === 'AI');
+  let n1 = `The room's favourite was Lot ${res.winner + 1}, “${esc(w.title)}”, the <b>${w.maker === 'AI' ? 'AI-made' : w.maker === 'Human' ? 'human-made' : 'hybrid'}</b> version, with ${res.shares[res.winner]}% of all points.`;
+  if (hasAI) n1 += w.maker === 'AI'
+    ? ' On this brief, AI was inside its frontier.'
+    : ' On this brief, the AI version fell outside its frontier.';
+  out.push(n1);
+
+  const m = res.teams.length;
+  const wrong = res.teams.filter(t => !t.called).length;
+  if (!m) out.push('Nobody sealed an estimate, so there was no gut feeling to test this time.');
+  else if (!wrong) out.push(`All ${m} teammate${m > 1 ? 's' : ''} backed the winner. That's rare: marketers pick the better-selling ad only about half the time.`);
+  else out.push(`${wrong} of ${m} teammate${m > 1 ? 's' : ''} backed the wrong lot. Gut feeling is a hypothesis, not a result.`);
+
+  if (m) {
+    const avg = r.lots.map((_, i) => Math.round(res.teams.reduce((a, t) => a + t.split[i], 0) / m));
+    const gaps = avg.map((a, i) => Math.abs(a - res.shares[i]));
+    const g = argmax(gaps);
+    out.push(gaps[g] === 0
+      ? 'The team average matched the room exactly, lot for lot. Remarkable.'
+      : `Biggest gap: the team expected Lot ${g + 1} (${r.lots[g].maker}) to take ${avg[g]}% of points; the room gave it ${res.shares[g]}%. That's ${gaps[g]} points of blind spot.`);
+  } else {
+    const byMaker = {};
+    r.lots.forEach((l, i) => (byMaker[l.maker] = (byMaker[l.maker] || 0) + res.shares[i]));
+    out.push('Points by maker: ' + Object.entries(byMaker).map(([k, v]) => `${k} ${v}%`).join(', ') + '.');
+  }
+  return out;
+}
+

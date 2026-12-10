@@ -227,3 +227,26 @@ body:has(.host-bar) .wrap { padding-bottom: 130px; }
 .sound-btn { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: rgba(0,0,0,.75); color: var(--gold2); border: 1px solid var(--gold); border-radius: 999px; padding: 8px 16px; font: 600 .95rem var(--sans); cursor: pointer; }
 .stage .art video { width: 100%; }
 .rank .media-wrap .play-badge { font-size: .6rem; padding: 0 6px; left: 4px; bottom: 4px; }
+
+/* Phone reveal */
+.m-list { display: flex; flex-direction: column; gap: 10px; }
+.m-rank { display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px; }
+.m-rank.win { border-color: var(--gold); box-shadow: 0 0 24px rgba(212,175,55,.18); }
+.m-rank img, .m-rank video { width: 84px; height: 64px; object-fit: cover; border-radius: 8px; display: block; }
+.m-rank .play-badge { font-size: .6rem; padding: 0 6px; left: 4px; bottom: 4px; }
+.m-title { font-family: var(--serif); font-size: 1.05rem; line-height: 1.25; }
+.m-bar { height: 10px; background: #2b2216; border-radius: 99px; overflow: hidden; margin: 6px 0 4px; }
+.m-bar > div { height: 100%; background: linear-gradient(90deg, var(--gold), var(--gold2)); animation: grow 1s ease-out; transform-origin: left; }
+@keyframes grow { from { transform: scaleX(0); } }
+.m-maker { font-family: var(--serif); font-size: 1.3rem; color: var(--gold2); margin: 2px 0; animation: callIn .6s both; }
+.m-maker.AI { color: #a9dcff; }
+.m-maker.Human { color: #ffcf9e; }
+.m-verdict { font-size: 1.1rem; text-align: center; margin-top: 6px; }
+.m-env { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: linear-gradient(170deg, #efe4cb, #d8c69e); color: #2c2110; border-radius: 10px; padding: 12px 14px; }
+.m-env .muted { color: #6b5530; }
+.m-stamp { border: 2px solid; border-radius: 6px; padding: 2px 8px; font-weight: 800; font-size: .75rem; text-transform: uppercase; transform: rotate(4deg); white-space: nowrap; }
+.m-stamp.yes { color: #2c7a45; }
+.m-stamp.no { color: #a8281c; }
+.m-notes li { font-size: 1.15rem; padding: 12px 0 12px 48px; }
+.m-notes li::before { width: 34px; height: 34px; top: 12px; font-size: 1rem; }
+.phone .screen a.btn { width: 100%; min-height: 58px; }

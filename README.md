@@ -24,7 +24,7 @@ AI makes campaigns faster and cheaper, but audiences often find AI ads soulless,
 4. **Lobby**: lot order is shuffled, then a big QR code, the room code and a live count of bidders are shown.
 5. **Catalogue**: every lot on the big screen and on phones.
 6. **Each lot**: 20-second countdown, live points total, number of paddles bidding → *Going once… Going twice… SOLD!* → bids lock → *"Lot N SOLD for X points"*.
-7. **Phones** (bid.html): optional nickname, Paddle #N, then +10 / −10 / All in chips. Each phone has 100 points in total across all lots.
+7. **Phones** (bid.html): optional nickname, Paddle #N, then +10 / −10 / All in chips. Each phone has 100 points in total across all lots. Every entry screen also offers **Start your own auction**, so one link works for everyone.
 8. **Reveal**, one click per step: ranking bars → curtain lifts and cards flip to show the maker → envelopes open (estimate vs. actual, error, stamp) → three rule-based Auctioneer's notes → *New auction*.
 
 **Scoring.** A teammate "called it" if the lot they gave the most points to was the room's winner. Error is the number of points they put in the wrong place: half the sum of |guess − actual share| across lots.

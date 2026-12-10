@@ -1,5 +1,8 @@
-import { sb, serverNow, $, esc, mediaHtml, startVideos, getParam, cleanCode, fetchRoom, fetchBidders } from './shared.js';
-import { POLL_MS, TOTAL_POINTS } from './config.js';
+import {
+  sb, serverNow, $, esc, mediaHtml, startVideos, getParam, cleanCode, fetchRoom, fetchBidders, fetchBids,
+  computeResults, auctioneerNotes, argmax, MAKER_LABEL,
+} from './shared.js?v=4';
+import { POLL_MS, TOTAL_POINTS } from './config.js?v=4';
 
 const app = $('#app');
 const S = {
@@ -10,6 +13,7 @@ const S = {
   paddle: null,
   room: null,
   myBids: {},        // lot -> points (confirmed or optimistic)
+  allBids: null,     // every bid in the room, loaded for the reveal
   view: '',
   curLot: null,      // lot whose bid is being edited
   sendTimer: null,
@@ -52,7 +56,10 @@ function viewEnterCode(err = '') {
         style="text-transform:uppercase;letter-spacing:.3em;font-size:1.6rem" value="${esc(S.code || '')}">
       <button class="btn primary" type="submit">Join</button>
       <div class="status err">${err}</div>
-    </form></div>`;
+    </form>
+    <p class="muted small" style="margin:6px 0 0">or</p>
+    ${NEW_AUCTION}
+  </div>`;
   $('#f').addEventListener('submit', e => {
     e.preventDefault();
     const c = cleanCode($('#c').value);
@@ -68,6 +75,7 @@ function viewJoin() {
     <input id="nick" type="text" maxlength="20" placeholder="Nickname (optional)" autocomplete="nickname">
     <button class="btn primary" id="go">Grab a paddle 🏷️</button>
     <div class="status err" id="err"></div>
+    <p class="muted small" style="margin-top:18px">Want to run your own? <a href="host.html">Start an auction</a></p>
   </div>`;
   $('#go').addEventListener('click', join);
   $('#nick').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
@@ -117,6 +125,7 @@ async function poll() {
       const changed = !S.room || r.phase !== S.room.phase || r.current_lot !== S.room.current_lot;
       S.room = r;
       if (changed) await loadMyBids();
+      if (r.phase === 'reveal' && !S.allBids) S.allBids = await fetchBids(S.code).catch(() => null);
       if (!S.paddle) await loadPaddle();
       render();
     }
@@ -134,7 +143,7 @@ function totalSpent() { return Object.values(S.myBids).reduce((a, b) => a + b, 0
 /* ---- render ---- */
 function render() {
   const r = S.room;
-  const key = [r.phase, r.current_lot].join(':');
+  const key = [r.phase, r.current_lot, r.phase === 'reveal' ? r.reveal_step + ':' + !!S.allBids : ''].join(':');
   if (key !== S.view) {
     S.view = key;
     ({ setup: viewWaiting, lobby: viewWaiting, preview: viewCatalogue, lot: viewLot, sold: viewSold, reveal: viewReveal })[r.phase]();
@@ -261,15 +270,74 @@ function viewSold() {
     <div class="gavel">🔨</div>
     <div class="callout sold" style="font-size:4.5rem">SOLD!</div>
     <p style="font-size:1.25rem">${mine ? `You bid <b class="gold">${mine}</b> points on Lot ${i + 1}.` : `You sat out Lot ${i + 1}.`}</p>
-    <p class="muted">Points left: <b>${TOTAL_POINTS - totalSpent()}</b> · ${last ? 'That was the last lot.' : 'Next lot coming up…'}</p>
+    <p class="muted">Points left: <b>${TOTAL_POINTS - totalSpent()}</b> · ${last ? 'That was the last lot. The results will appear here.' : 'Next lot coming up…'}</p>
   </div>`;
 }
 
+const NEW_AUCTION = `<a class="btn" href="host.html">Start your own auction</a>`;
+
 function viewReveal() {
-  app.innerHTML = `<div class="screen">
-    <div style="font-size:4rem">👀</div>
-    <h1>Eyes on the big screen</h1>
-    <p class="muted">The auctioneer is revealing who made each ad. Thanks for bidding, Paddle #${S.paddle ?? ''}! You spent ${totalSpent()} of ${TOTAL_POINTS} points.</p>
+  const r = S.room, step = r.reveal_step;
+  if (!S.allBids) {
+    app.innerHTML = `<div class="screen"><div style="font-size:4rem">👀</div><h1>The results are in</h1><p class="muted">Loading…</p></div>`;
+    return;
+  }
+  const res = computeResults(r, S.allBids);
+  const spent = r.lots.map((_, i) => S.myBids[i] || 0);
+  const myTop = spent.some(Boolean) ? argmax(spent) : -1;
+  const titles = ['The results', 'Who made what?', "The team's guesses", "Auctioneer's notes"];
+  const lotLine = i => `Lot ${i + 1} · ${esc(r.lots[i].title)}`;
+  let body = '';
+
+  if (step === 0) {
+    const order = r.lots.map((_, i) => i).sort((a, b) => res.totals[b] - res.totals[a]);
+    body = !res.grand ? `<p class="muted">No bids came in. Every lot went unsold.</p>` : `
+      <div class="m-list">${order.map(i => `
+        <div class="m-rank ${i === res.winner ? 'win' : ''}">
+          ${mediaHtml(r.lots[i])}
+          <div class="m-body">
+            <div class="m-title">${i === res.winner ? '🏆 ' : ''}${lotLine(i)}</div>
+            <div class="m-bar"><div style="width:${res.shares[i]}%"></div></div>
+            <div class="muted small">${res.totals[i]} points · ${res.shares[i]}%${spent[i] ? ` · <b class="gold">you: ${spent[i]}</b>` : ''}</div>
+          </div>
+        </div>`).join('')}</div>
+      <p class="m-verdict">${myTop < 0 ? 'You sat this auction out.'
+        : res.totals[myTop] === res.totals[res.winner] ? '🎯 Your biggest bid went to the winner.'
+        : `Your biggest bid went to Lot ${myTop + 1}. The room preferred Lot ${res.winner + 1}.`}</p>`;
+  }
+  if (step === 1) {
+    body = `<div class="m-list">${r.lots.map((l, i) => `
+      <div class="m-rank ${i === res.winner && res.grand ? 'win' : ''}">
+        ${mediaHtml(l)}
+        <div class="m-body">
+          <div class="m-title">${lotLine(i)}</div>
+          <div class="m-maker ${esc(l.maker)}">${MAKER_LABEL[l.maker] || esc(l.maker)}</div>
+          <div class="muted small">${res.shares[i]}% of points${spent[i] ? ` · <b class="gold">you: ${spent[i]}</b>` : ''}</div>
+        </div>
+      </div>`).join('')}</div>
+      ${myTop >= 0 ? `<p class="m-verdict">You trusted the <b class="gold">${MAKER_LABEL[r.lots[myTop].maker] || esc(r.lots[myTop].maker)}</b> version most.</p>` : ''}`;
+  }
+  if (step === 2) {
+    body = !res.teams.length ? `<p class="muted">The team didn't seal any guesses this time.</p>` : `
+      <p class="muted">Before you bid, the team sealed their guesses. Here's how their gut did:</p>
+      <div class="m-list">${res.teams.map(t => `
+        <div class="m-env">
+          <div><div class="m-title">${esc(t.name)}</div>
+          <div class="muted small">Backed Lot ${t.pick + 1} · off by ${t.error} points</div></div>
+          <span class="m-stamp ${t.called ? 'yes' : 'no'}">${t.called ? '✅ Called it' : '❌ Gut was wrong'}</span>
+        </div>`).join('')}</div>`;
+  }
+  if (step === 3) {
+    body = `<ol class="notes m-notes">${auctioneerNotes(r, res).map(n => `<li>${n}</li>`).join('')}</ol>
+      <p class="muted" style="margin-top:22px">Thanks for bidding, Paddle #${S.paddle ?? ''}!</p>
+      ${NEW_AUCTION}`;
+  }
+
+  app.innerHTML = `<div class="screen" style="justify-content:flex-start; text-align:left">
+    <div class="eyebrow">${esc(r.brand || 'The reveal')} · ${step + 1} / 4</div>
+    <h2>${titles[step]}</h2>
+    ${body}
+    ${step < 3 ? `<p class="muted small center" style="margin-top:auto">The next reveal appears here when the auctioneer moves on.</p>` : ''}
   </div>`;
 }
 

@@ -42,6 +42,7 @@ The team uploads 2–4 versions of one ad (e.g. AI-made, hybrid, human-made). Ea
 Auction-house: dark background, gold accents, serif headings, dramatic on a projector. Phones mobile-first, big tap targets, one decision per screen, under 60 s, plain words. No login anywhere.
 
 ## Conventions / decisions
+- Cache busting: every local script/import carries ?v=N (html script tags, style.css links + imports in host.js, bid.js, shared.js, index.html). Bump N everywhere on each deploy (GitHub Pages caches 10 min); all files must use the same N or modules load twice.
 - Lots can be images or videos: shared.js mediaHtml()/startVideos(). Big screen plays with sound (falls back to muted + button); phones muted inline, tap for sound. 50 MB upload cap.
 - Shuffling lots in the lobby also reorders every estimate's split so indexes stay aligned.
 - "Called it" = the teammate's highest estimate was on the winning lot. Error = sum of |estimate − actual share| / 2 (points misplaced).

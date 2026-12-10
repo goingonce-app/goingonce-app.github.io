@@ -1,4 +1,4 @@
-import { sb, serverNow, $, esc, getParam, cleanCode, fetchRoom, fetchBidders } from './shared.js';
+import { sb, serverNow, $, esc, mediaHtml, startVideos, getParam, cleanCode, fetchRoom, fetchBidders } from './shared.js';
 import { POLL_MS, TOTAL_POINTS } from './config.js';
 
 const app = $('#app');
@@ -161,7 +161,7 @@ function viewCatalogue() {
     <h2>Spend ${TOTAL_POINTS} points on the ads you'd trust most</h2>
     <p class="muted">${lots.length} lots, one at a time, 20 seconds each. Points you spend are gone, so pace yourself.</p>
     <div class="catalogue">${lots.map((l, i) => `
-      <div class="cat-item"><img src="${esc(l.image_url)}" alt="">
+      <div class="cat-item">${mediaHtml(l)}
         <div class="meta"><div class="lotno">Lot ${i + 1}</div><div>${esc(l.title)}</div></div></div>`).join('')}</div>
     <p class="muted small">Bidding opens soon. Keep this page open.</p>
   </div>`;
@@ -175,7 +175,7 @@ function viewLot() {
       <span class="eyebrow" style="margin:0">Lot ${i + 1} of ${r.lots.length}</span>
       <span class="timer" id="timer" style="font-size:2.4rem">20</span>
     </div>
-    <img class="lot-img" src="${esc(l.image_url)}" alt="">
+    ${mediaHtml(l, 'phone', 'lot-img')}
     <div class="serif" style="font-size:1.4rem">${esc(l.title)}</div>
     ${l.text ? `<div class="muted small"><i>“${esc(l.text)}”</i></div>` : ''}
     <div class="mybid">Your bid <b id="mine">0</b><span class="muted">Points left: <span id="left">100</span></span></div>
@@ -189,6 +189,7 @@ function viewLot() {
   $('#plus').addEventListener('click', () => setBid(S.myBids[i] + 10));
   $('#minus').addEventListener('click', () => setBid(S.myBids[i] - 10));
   $('#all').addEventListener('click', () => setBid(available(i)));
+  startVideos(app);
   tick();
 }
 

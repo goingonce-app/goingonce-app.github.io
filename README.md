@@ -19,7 +19,7 @@ AI makes campaigns faster and cheaper, but audiences often find AI ads soulless,
 ## How it works
 
 1. **index.html**: start an auction or join with a code.
-2. **Setup** (host.html): a random 4-letter room code is created and kept in the URL (`?room=CODE`), so a refresh resumes. Add a brand name and 2–4 lots: title, image (upload or URL), optional ad text, and *who made it* (hidden from the audience).
+2. **Setup** (host.html): a random 4-letter room code is created and kept in the URL (`?room=CODE`), so a refresh resumes. Add a brand name and 2–4 lots: title, an image **or video** (upload or URL), optional ad text, and *who made it* (hidden from the audience).
 3. **Sealed estimates**: each teammate splits 100 points across the lots (live counter, must equal 100). Saved estimates appear as sealed envelopes showing only the name.
 4. **Lobby**: lot order is shuffled, then a big QR code, the room code and a live count of bidders are shown.
 5. **Catalogue**: every lot on the big screen and on phones.
@@ -28,6 +28,16 @@ AI makes campaigns faster and cheaper, but audiences often find AI ads soulless,
 8. **Reveal**, one click per step: ranking bars → curtain lifts and cards flip to show the maker → envelopes open (estimate vs. actual, error, stamp) → three rule-based Auctioneer's notes → *New auction*.
 
 **Scoring.** A teammate "called it" if the lot they gave the most points to was the room's winner. Error is the number of points they put in the wrong place: half the sum of |guess − actual share| across lots.
+
+## Videos
+
+A lot can be a video instead of an image: upload an MP4, WebM or MOV (max 50 MB, the Supabase free-plan limit), or paste a direct link to a video file (ending in `.mp4`, `.webm`, `.mov`…). YouTube/Vimeo page links don't work, as they're web pages, not video files.
+
+- **Big screen:** plays large with sound and loops during the countdown. If the browser blocks sound, it plays muted with a "🔊 Tap for sound" button.
+- **Phones:** plays muted and inline; tap the video (or the button) for sound.
+- **Catalogue, setup and reveal:** a still frame with a ▶ badge.
+
+Tip: H.264 MP4 plays everywhere. iPhone MOV files play on Safari and Chrome but not always in Firefox.
 
 ## Tech
 

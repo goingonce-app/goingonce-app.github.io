@@ -124,3 +124,46 @@ export function countTo(el, target, ms = 600) {
 }
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- media: each lot is an image or a video ---------- */
+
+export const MAX_UPLOAD_MB = 50; // Supabase free plan per-file limit
+
+/** A lot is a video if it says so, or if its URL ends in a video extension. */
+export function isVideo(lot) {
+  if (lot?.media === 'video') return true;
+  if (lot?.media === 'image') return false;
+  return /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(lot?.image_url || '');
+}
+
+/**
+ * Markup for a lot's image or video.
+ * mode 'thumb' = still frame with a ▶ badge (catalogue, setup, reveal)
+ * mode 'stage' = big screen: plays with sound, loops
+ * mode 'phone' = plays muted and inline, tap to unmute
+ */
+export function mediaHtml(lot, mode = 'thumb', cls = '') {
+  const url = esc(lot.image_url);
+  if (!isVideo(lot)) return `<img class="${cls}" src="${url}" alt="">`;
+  if (mode === 'thumb') {
+    return `<span class="media-wrap ${cls}"><video class="${cls}" src="${url}#t=0.5" muted playsinline preload="metadata"></video><span class="play-badge">▶</span></span>`;
+  }
+  return `<span class="media-wrap media-live"><video class="${cls}" data-live="${mode}" src="${url}" loop playsinline preload="auto"${mode === 'phone' ? ' muted autoplay' : ''}></video><button class="sound-btn hidden" type="button">🔊 Tap for sound</button></span>`;
+}
+
+/** Start any live videos inside root. Big screen tries sound first; falls back to muted. */
+export function startVideos(root = document) {
+  root.querySelectorAll('video[data-live]').forEach(v => {
+    const btn = v.parentElement.querySelector('.sound-btn');
+    const showBtn = () => btn?.classList.toggle('hidden', !v.muted);
+    btn?.addEventListener('click', () => { v.muted = false; v.play().catch(() => {}); showBtn(); });
+    if (v.dataset.live === 'phone') {
+      v.addEventListener('click', () => { v.muted = !v.muted; showBtn(); });
+      v.play().catch(() => {});
+      showBtn();
+      return;
+    }
+    v.muted = false;
+    v.play().then(showBtn).catch(() => { v.muted = true; v.play().catch(() => {}); showBtn(); });
+  });
+}

@@ -1,7 +1,7 @@
 import qrcode from 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 import {
   sb, serverNow, $, esc, getParam, setParam, randomCode, cleanCode, shuffle, fetchRoom, fetchBids, fetchBidders,
-  totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL,
+  totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB,
 } from './shared.js';
 import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js';
 
@@ -177,14 +177,14 @@ function drawLots() {
       <div class="lot-num">Lot ${i + 1}</div>
       <label>Title</label>
       <input type="text" data-f="title" maxlength="60" placeholder="e.g. Version ${String.fromCharCode(65 + i)}" value="${esc(l.title)}">
-      <label>Image</label>
-      ${l.image_url ? `<img class="thumb" src="${esc(l.image_url)}" alt="">` : `<div class="thumb empty">No image yet</div>`}
+      <label>Image or video</label>
+      <div class="thumb-box">${thumbInner(l)}</div>
       <div class="row" style="margin-top:8px">
         <label class="btn ghost" style="margin:0;padding:8px 14px;font-size:.9rem">📷 Upload
-          <input type="file" accept="image/*" data-act="file" hidden></label>
+          <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime,video/*" data-act="file" hidden></label>
         <span class="status small" data-status></span>
       </div>
-      <input type="url" data-f="image_url" placeholder="…or paste an image URL" value="${esc(l.image_url)}" style="margin-top:8px">
+      <input type="url" data-f="image_url" placeholder="…or paste an image or video (.mp4) URL" value="${esc(l.image_url)}" style="margin-top:8px">
       <label>Ad text (optional)</label>
       <textarea data-f="text" maxlength="280" placeholder="Headline or copy shown with the image">${esc(l.text)}</textarea>
       <div class="secret" style="margin-top:12px">
@@ -199,7 +199,7 @@ function drawLots() {
     card.querySelectorAll('[data-f]').forEach(inp => {
       inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => {
         r.lots[i][inp.dataset.f] = inp.value.trim();
-        if (inp.dataset.f === 'image_url') refreshThumb(card, inp.value.trim());
+        if (inp.dataset.f === 'image_url') { delete r.lots[i].media; refreshThumb(card, r.lots[i]); }
         saveLotsSoon();
       });
     });
@@ -207,12 +207,18 @@ function drawLots() {
     card.querySelector('[data-act=file]').addEventListener('change', async e => {
       const file = e.target.files[0]; if (!file) return;
       const st = card.querySelector('[data-status]');
-      st.textContent = 'Uploading…';
+      const video = file.type.startsWith('video/');
+      if (file.size > MAX_UPLOAD_MB * 1e6) {
+        st.textContent = `Too big (${Math.round(file.size / 1e6)} MB). Max ${MAX_UPLOAD_MB} MB: compress it or paste a link.`;
+        e.target.value = ''; return;
+      }
+      st.textContent = video ? `Uploading video (${Math.round(file.size / 1e6)} MB)…` : 'Uploading…';
       try {
-        const url = await uploadImage(file);
+        const url = await uploadMedia(file);
         r.lots[i].image_url = url;
+        r.lots[i].media = video ? 'video' : 'image';
         card.querySelector('[data-f=image_url]').value = url;
-        refreshThumb(card, url);
+        refreshThumb(card, r.lots[i]);
         st.textContent = 'Uploaded ✓';
         saveLotsSoon();
       } catch (err) { console.error(err); st.textContent = 'Upload failed: ' + (err.message || err); }
@@ -220,12 +226,12 @@ function drawLots() {
   });
 }
 
-function refreshThumb(card, url) {
-  const old = card.querySelector('.thumb');
-  const n = document.createElement(url ? 'img' : 'div');
-  n.className = 'thumb' + (url ? '' : ' empty');
-  if (url) { n.src = url; n.alt = ''; } else n.textContent = 'No image yet';
-  old.replaceWith(n);
+function thumbInner(l) {
+  return l.image_url ? mediaHtml(l, 'thumb', 'thumb') : `<div class="thumb empty">No image or video yet</div>`;
+}
+
+function refreshThumb(card, lot) {
+  card.querySelector('.thumb-box').innerHTML = thumbInner(lot);
 }
 
 /** Downscale big photos before upload so phones on venue wifi load them quickly. */
@@ -243,17 +249,21 @@ async function shrink(file) {
   } catch { return file; }
 }
 
-async function uploadImage(file) {
+async function uploadMedia(file) {
   const f = await shrink(file);
-  const ext = (f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const path = `${S.code}/${serverNow()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const fallback = f.type.startsWith('video/') ? 'mp4' : 'jpg';
+  const ext = (f.name.includes('.') ? f.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') : '') || fallback;
+  const path = `${S.code}/${Math.round(serverNow())}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const { error } = await sb.storage.from('lots').upload(path, f, { contentType: f.type || 'image/jpeg', upsert: false });
   if (error) throw error;
   return sb.storage.from('lots').getPublicUrl(path).data.publicUrl;
 }
 
 function cleanLots() {
-  return S.room.lots.map(l => ({ title: l.title.trim(), image_url: l.image_url.trim(), text: (l.text || '').trim(), maker: l.maker }));
+  return S.room.lots.map(l => ({
+    title: l.title.trim(), image_url: l.image_url.trim(), text: (l.text || '').trim(), maker: l.maker,
+    ...(l.media ? { media: l.media } : {}),
+  }));
 }
 
 function validateLots() {
@@ -261,7 +271,7 @@ function validateLots() {
   if (lots.length < 2) return 'Add at least 2 lots.';
   for (let i = 0; i < lots.length; i++) {
     if (!lots[i].title.trim()) return `Lot ${i + 1} needs a title.`;
-    if (!lots[i].image_url.trim()) return `Lot ${i + 1} needs an image.`;
+    if (!lots[i].image_url.trim()) return `Lot ${i + 1} needs an image or video.`;
   }
   return '';
 }
@@ -410,7 +420,7 @@ function viewLobby() {
 function catalogueHtml(lots) {
   return `<div class="catalogue">${lots.map((l, i) => `
     <div class="cat-item">
-      <img src="${esc(l.image_url)}" alt="">
+      ${mediaHtml(l)}
       <div class="meta"><div class="lotno">Lot ${i + 1}</div><div class="serif" style="font-size:1.25rem">${esc(l.title)}</div>
       ${l.text ? `<div class="muted small">${esc(l.text)}</div>` : ''}</div>
     </div>`).join('')}</div>`;
@@ -445,7 +455,7 @@ function viewLot(r) {
   app.innerHTML = `
   <div class="stage">
     <div class="art">
-      <img src="${esc(l.image_url)}" alt="">
+      ${mediaHtml(l, 'stage')}
       ${l.text ? `<div class="adtext">“${esc(l.text)}”</div>` : ''}
     </div>
     <div class="side">
@@ -462,6 +472,7 @@ function viewLot(r) {
   </div>
   <div class="host-bar"><button class="btn ghost" id="hammer">Bring down the hammer now</button></div>`;
   $('#hammer').addEventListener('click', closeLot);
+  startVideos(app);
   tick();
 }
 
@@ -567,7 +578,7 @@ function revealRanking(r, res) {
   const max = Math.max(...res.totals, 1);
   return `<div class="reveal-list">${order.map(i => `
     <div class="rank ${i === res.winner ? 'win' : ''}">
-      <img src="${esc(r.lots[i].image_url)}" alt="">
+      ${mediaHtml(r.lots[i])}
       <div><div class="name">${i === res.winner ? '🏆 ' : ''}Lot ${i + 1} · ${esc(r.lots[i].title)}</div>
         <div class="bar"><div data-w="${(res.totals[i] / max) * 100}"></div></div></div>
       <div class="pts">${res.totals[i]}<small>${res.shares[i]}% of points</small></div>
@@ -580,7 +591,7 @@ function revealMakers(r, res) {
   <div class="curtain" id="curtain"><div></div><div></div></div>
   <div class="flips">${r.lots.map((l, i) => `
     <div class="flip" data-i="${i}">
-      <div class="face"><img src="${esc(l.image_url)}" alt=""><div class="meta"><div class="lot-num">Lot ${i + 1}</div><div class="serif" style="font-size:1.2rem">${esc(l.title)}</div></div></div>
+      <div class="face">${mediaHtml(l)}<div class="meta"><div class="lot-num">Lot ${i + 1}</div><div class="serif" style="font-size:1.2rem">${esc(l.title)}</div></div></div>
       <div class="face back ${esc(l.maker)}">
         <div class="muted small">Lot ${i + 1} · ${esc(l.title)}</div>
         <div class="maker">${MAKER_LABEL[l.maker] || esc(l.maker)}</div>

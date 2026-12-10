@@ -287,3 +287,9 @@ body:has(.host-bar) .wrap { padding-bottom: 130px; }
 .overlay.done .sold-line { margin-top: 10px; }
 /* The Next button on the sold screen is pinned to the corner, above the overlay, so it can never be pushed off-screen */
 .sold-bar { z-index: 60; }
+
+/* Calmer sold screen (user: "it doesn't have to shout"): sized by screen height so it always fits */
+.overlay .callout { font-size: clamp(2.2rem, 8vh, 5rem); }
+.overlay .callout.sold, .overlay.done .callout.sold { font-size: clamp(2.6rem, 10vh, 6rem); letter-spacing: .04em; }
+.overlay .gavel, .overlay.done .gavel { font-size: clamp(2.4rem, 8vh, 4.5rem); }
+.overlay .sold-line { font-size: clamp(1.3rem, 4vh, 2.2rem); margin-top: 10px; }

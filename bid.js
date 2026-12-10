@@ -1,8 +1,8 @@
 import {
   sb, serverNow, $, esc, mediaHtml, startVideos, getParam, cleanCode, fetchRoom, fetchBidders, fetchBids,
   computeResults, auctioneerNotes, MAKER_LABEL, watchForUpdates, lotStanding, who, spentOnWins, MIN_STEP,
-} from './shared.js?v=11';
-import { POLL_MS, TOTAL_POINTS } from './config.js?v=11';
+} from './shared.js?v=12';
+import { POLL_MS, TOTAL_POINTS } from './config.js?v=12';
 
 const app = $('#app');
 const S = {

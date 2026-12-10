@@ -3,8 +3,8 @@ import {
   sb, serverNow, $, esc, getParam, setParam, randomCode, cleanCode, shuffle, fetchRoom, fetchBids, fetchBidders,
   totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes,
   lotStanding, who, watchForUpdates,
-} from './shared.js?v=11';
-import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=11';
+} from './shared.js?v=12';
+import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=12';
 
 const app = $('#app');
 const S = {

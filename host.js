@@ -2,8 +2,8 @@ import qrcode from 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 import {
   sb, serverNow, $, esc, getParam, setParam, randomCode, cleanCode, shuffle, fetchRoom, fetchBids, fetchBidders,
   totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes, casUpdate,
-} from './shared.js?v=5';
-import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=5';
+} from './shared.js?v=6';
+import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=6';
 
 const app = $('#app');
 const S = {
@@ -293,6 +293,8 @@ function stepsBar(on) {
 
 /* ---------------- setup: sealed estimates ---------------- */
 
+function siteHost() { const u = new URL('.', location.href); return (u.host + u.pathname).replace(/\/$/, ''); }
+
 function teamUrl() { return new URL(`bid.html?room=${S.code}&seal=1`, location.href).href; }
 
 function qrSvg(url, cell = 8) {
@@ -310,16 +312,12 @@ function viewEstimates() {
     ${stepsBar(1)}
     <div class="eyebrow">Step 2 · Sealed estimates</div>
     <h1>Team: seal your gut feeling.</h1>
-    <p class="muted">Each teammate scans this code and, on their own phone, guesses how the audience will split its ${TOTAL_POINTS} points across the lots. Nobody sees anyone else's numbers until the reveal.</p>
+    <p class="muted">Each teammate scans the QR code (or enters the room code) and, on their own phone, guesses how the audience will split its ${TOTAL_POINTS} points across the lots. Nobody sees anyone else's numbers until the reveal.</p>
     <div class="row" style="align-items:flex-start; gap:36px">
       <div class="center" style="min-width:260px">
         <div class="qr qr-team">${qrSvg(url)}</div>
-        <p class="small" style="margin-top:14px">Team link (send it in your chat):</p>
-        <div class="row" style="justify-content:center; gap:8px">
-          <input type="text" readonly value="${esc(url)}" id="team-url" style="max-width:300px; font-size:.85rem">
-          <button class="btn ghost" id="copy" style="padding:10px 14px">Copy</button>
-        </div>
-        <p class="muted small">Only share this with the team, not the audience.</p>
+        <p style="margin:16px 0 4px">or go to <b class="gold">${esc(siteHost())}</b> → Join with code</p>
+        <div class="code-big" style="font-size:clamp(3rem,7vw,5rem)">${S.code}</div>
       </div>
       <div style="flex:1; min-width:280px">
         <h3>Sealed envelopes <span class="muted" id="env-count"></span></h3>
@@ -334,10 +332,6 @@ function viewEstimates() {
       <button class="btn primary big" id="open">Close envelopes &amp; open the lobby →</button>
     </div>
   </div>`;
-  $('#copy').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(url); $('#copy').textContent = 'Copied ✓'; }
-    catch { $('#team-url').select(); }
-  });
   $('#back').addEventListener('click', () => { S.setupStep = 'lots'; setParam('step', null); render(); });
   $('#open').addEventListener('click', openLobby);
   S.envKey = '';

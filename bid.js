@@ -1,8 +1,8 @@
 import {
   sb, serverNow, $, esc, mediaHtml, startVideos, getParam, cleanCode, fetchRoom, fetchBidders, fetchBids,
   computeResults, auctioneerNotes, argmax, MAKER_LABEL, casUpdate,
-} from './shared.js?v=5';
-import { POLL_MS, TOTAL_POINTS } from './config.js?v=5';
+} from './shared.js?v=6';
+import { POLL_MS, TOTAL_POINTS } from './config.js?v=6';
 
 const app = $('#app');
 const S = {
@@ -38,7 +38,8 @@ async function boot() {
     S.room = await fetchRoom(S.code);
   } catch { return message('No connection', 'Check your internet and refresh the page.'); }
   if (!S.room) return viewEnterCode(`We couldn't find room ${esc(S.code)}. Check the code on the big screen.`);
-  if (getParam('seal') !== null) return sealFlow();
+  // Before the lobby opens, only the team has the code: send them to seal their guess.
+  if (getParam('seal') !== null || (S.room.phase === 'setup' && getParam('bidder') === null)) return sealFlow();
 
   const saved = store('goingonce:joined:' + S.code);
   if (saved !== null) {
@@ -410,6 +411,7 @@ function sealForm(changed) {
       <button class="btn primary" id="s-go" style="width:auto;min-height:52px">Seal it ✉️</button>
     </div>
     <div class="status err" id="s-err"></div>
+    <p class="muted small center">Not on the team? <a href="bid.html?room=${esc(S.code)}&bidder=1">Join as a bidder</a></p>
   </div>`;
   const inputs = [...app.querySelectorAll('.stepper input')];
   const sync = () => {
@@ -468,7 +470,7 @@ function sealDone(name) {
     <div class="envelope" style="margin:0 auto">${esc(name)}</div>
     <h2>Sealed.</h2>
     <p class="muted">Your guess stays in the envelope until the reveal. No peeking, no changing your mind.</p>
-    <a class="btn" href="bid.html?room=${esc(S.code)}">Join the auction as a bidder too</a>
+    <a class="btn" href="bid.html?room=${esc(S.code)}&bidder=1">Join the auction as a bidder too</a>
   </div>`;
 }
 

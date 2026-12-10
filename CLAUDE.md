@@ -28,7 +28,7 @@ The team uploads 2–4 versions of one ad (e.g. AI-made, hybrid, human-made). Ea
 ## Flow
 1. index.html: start an auction (host.html) or join with code (bid.html?room=CODE).
 2. Host setup: random 4-letter room, ?room=CODE in URL (refresh resumes). Brand, 2–4 lots: title, image (upload or URL), optional text, maker (hidden from audience).
-3. Sealed estimates: teammates seal their OWN guesses on their phones via the team link bid.html?room=CODE&seal=1 (host shows QR + link, envelopes appear live). Host never types names/splits.
+3. Sealed estimates: teammates seal their OWN guesses on their phones via the team QR (bid.html?room=CODE&seal=1) or by entering the room code: while phase='setup', bid.html?room=CODE goes to the seal screen (bidder=1 skips it). Host shows QR + big code, no link; envelopes appear live. Host never types names/splits.
 4. Lobby: shuffle lot order, big QR, code, live bidder count.
 5. Catalogue preview on big screen and phones.
 6. Each lot: 20 s countdown, live points, bidder count → "Going once… Going twice… SOLD!" with gavel, bids lock, "Lot N SOLD for X points", next lot.

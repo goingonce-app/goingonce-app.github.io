@@ -266,3 +266,16 @@ body:has(.host-bar) .wrap { padding-bottom: 130px; }
 .paddles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; max-height: 26vh; overflow: auto; }
 .paddle-chip { background: var(--card); border: 1px solid var(--gold); border-radius: 999px; padding: 6px 14px; font-size: 1.05rem; animation: callIn .4s ease-out; }
 .paddle-chip b { color: var(--gold2); margin-right: 4px; }
+
+/* Real auction: current bid, leader, ladder */
+.leader { font-size: 1.5rem; margin-top: 6px; min-height: 1.6em; }
+.ladder { list-style: none; padding: 0; margin: 16px auto 0; max-width: 340px; text-align: left; }
+.ladder li { display: flex; justify-content: space-between; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 1.15rem; color: var(--muted); animation: callIn .35s ease-out; }
+.ladder li.top { color: var(--ink); border: 1px solid var(--gold); border-radius: 10px; background: rgba(212,175,55,.08); }
+.ladder li b { color: var(--gold2); font-family: var(--serif); }
+.bigpts.flash { animation: bidflash .7s ease-out; }
+@keyframes bidflash { 0% { transform: scale(1.35); color: #fff3c4; text-shadow: 0 0 30px rgba(243,215,122,.8); } }
+.standing { border: 1px solid var(--line); border-radius: 14px; padding: 12px; font-size: 1.15rem; background: var(--card); }
+.standing b { font-family: var(--serif); font-size: 1.6rem; color: var(--gold2); }
+.standing.mine { border-color: var(--green); background: rgba(76,154,99,.15); }
+.standing.other { border-color: var(--gold); }

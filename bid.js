@@ -1,8 +1,8 @@
 import {
   sb, serverNow, $, esc, mediaHtml, startVideos, getParam, cleanCode, fetchRoom, fetchBidders, fetchBids,
-  computeResults, auctioneerNotes, argmax, MAKER_LABEL, watchForUpdates,
-} from './shared.js?v=8';
-import { POLL_MS, TOTAL_POINTS } from './config.js?v=8';
+  computeResults, auctioneerNotes, MAKER_LABEL, watchForUpdates, lotStanding, who, spentOnWins, MIN_STEP,
+} from './shared.js?v=9';
+import { POLL_MS, TOTAL_POINTS } from './config.js?v=9';
 
 const app = $('#app');
 const S = {
@@ -12,11 +12,11 @@ const S = {
   joined: false,
   paddle: null,
   room: null,
-  myBids: {},        // lot -> points (confirmed or optimistic)
-  allBids: null,     // every bid in the room, loaded for the reveal
+  bids: [],          // every bid in the room (during lots and the reveal)
+  bidsLoaded: false,
+  bidders: [],       // everyone who joined, for "#2 Tomas" labels
+  sending: false,
   view: '',
-  curLot: null,      // lot whose bid is being edited
-  sendTimer: null,
   closedToastFor: null,
 };
 
@@ -71,7 +71,7 @@ function viewJoin() {
   app.innerHTML = `<div class="screen">
     <div class="eyebrow">${esc(S.room.brand || 'The ad auction')}</div>
     <h1>Grab a paddle</h1>
-    <p class="muted">You'll get ${TOTAL_POINTS} points to spend on the ads you'd trust most. Takes under a minute. No sign-up.</p>
+    <p class="muted">You get a budget of ${TOTAL_POINTS} points to bid on the ads you'd trust most. Highest bid wins. No sign-up.</p>
     <input id="nick" type="text" maxlength="20" placeholder="Nickname (optional)" autocomplete="nickname">
     <button class="btn primary" id="go">Grab a paddle 🏷️</button>
     <div class="status err" id="err"></div>
@@ -97,7 +97,8 @@ async function join() {
 async function afterJoin() {
   // Make sure our row exists (e.g. if the room was reset), then load our bids.
   await sb.from('bidders').upsert({ room: S.code, bidder: S.bidder, nickname: S.nickname }, { onConflict: 'room,bidder', ignoreDuplicates: true });
-  await Promise.all([loadPaddle(), loadMyBids()]);
+  await loadPaddle();
+  await poll();
   render();
   setInterval(poll, POLL_MS);
   // Phones pause pages when the screen locks or another app opens: catch up the moment it's back.
@@ -111,17 +112,12 @@ async function afterJoin() {
 async function loadPaddle() {
   try {
     const list = await fetchBidders(S.code);
+    S.bidders = list;
     const i = list.findIndex(b => b.bidder === S.bidder);
     if (i >= 0) S.paddle = i + 1;
   } catch {}
 }
 
-async function loadMyBids(includeCurrent = false) {
-  const { data } = await sb.from('bids').select('lot,points').eq('room', S.code).eq('bidder', S.bidder);
-  if (includeCurrent && S.curLot != null) S.myBids[S.curLot] = 0;
-  // The lot being edited is owned by this phone; the server copy may lag behind taps.
-  for (const b of data || []) if (includeCurrent || b.lot !== S.curLot) S.myBids[b.lot] = b.points;
-}
 
 let polling = false;
 async function poll() {
@@ -130,10 +126,14 @@ async function poll() {
   try {
     const r = await fetchRoom(S.code);
     if (r) {
-      const changed = !S.room || r.phase !== S.room.phase || r.current_lot !== S.room.current_lot;
       S.room = r;
-      if (changed) await loadMyBids();
-      if (r.phase === 'reveal' && !S.allBids) S.allBids = await fetchBids(S.code).catch(() => null);
+      if (['lot', 'sold', 'reveal'].includes(r.phase)) {
+        const bids = await fetchBids(S.code);
+        if (!S.sending) S.bids = bids; // don't let a slow poll undo a bid we just placed
+        S.bidsLoaded = true;
+        // Fetch names only when someone new shows up in the bids.
+        if (S.bids.some(b => !S.bidders.find(x => x.bidder === b.bidder))) S.bidders = await fetchBidders(S.code);
+      }
       if (!S.paddle) await loadPaddle();
       render();
     }
@@ -141,17 +141,16 @@ async function poll() {
   polling = false;
 }
 
-/* ---- points ---- */
-function spentElsewhere(lot) {
-  return Object.entries(S.myBids).reduce((a, [l, p]) => a + (+l === lot ? 0 : p), 0);
+/* ---- budget: you only pay for lots you win ---- */
+function budget() { return Math.max(0, TOTAL_POINTS - spentOnWins(S.bids, S.bidder, S.room.current_lot)); }
+function wonLots() {
+  return S.room.lots.map((_, i) => lotStanding(S.bids, i).top).map((t, i) => (t && t.bidder === S.bidder ? { i, price: t.points } : null)).filter(Boolean);
 }
-function available(lot) { return Math.max(0, TOTAL_POINTS - spentElsewhere(lot)); }
-function totalSpent() { return Object.values(S.myBids).reduce((a, b) => a + b, 0); }
 
 /* ---- render ---- */
 function render() {
   const r = S.room;
-  const key = [r.phase, r.current_lot, r.phase === 'reveal' ? r.reveal_step + ':' + !!S.allBids : ''].join(':');
+  const key = [r.phase, r.current_lot, r.phase === 'reveal' ? r.reveal_step + ':' + S.bidsLoaded : '', r.phase === 'sold' ? S.bidsLoaded : ''].join(':');
   if (key !== S.view) {
     S.view = key;
     try {
@@ -159,7 +158,7 @@ function render() {
     } catch (e) {
       console.error(e);
       S.view = ''; // draw it again on the next poll instead of getting stuck
-      if (r.phase === 'reveal') S.allBids = null;
+      if (r.phase === 'reveal') S.bidsLoaded = false;
     }
   }
   refresh();
@@ -177,7 +176,7 @@ function viewWaiting() {
     <p style="font-size:1.15rem">Paddle #<span id="pno">${S.paddle ?? '…'}</span>${S.nickname ? ` · ${esc(S.nickname)}` : ''}</p>
     <div class="card" style="text-align:left">
       <b class="gold">How it works</b>
-      <p style="margin:.4em 0 0">You get <b>${TOTAL_POINTS} points</b>. ${n >= 2 ? `${n} ads` : 'The ads'} will appear one at a time, 20 seconds each. Spend your points on the ads you'd trust most. Points you spend are gone, so pace yourself.</p>
+      <p style="margin:.4em 0 0">You have a budget of <b>${TOTAL_POINTS} points</b>. ${n >= 2 ? `${n} ads` : 'The ads'} go under the hammer one at a time. Outbid the others to win the ads you'd trust most. The highest bid wins, and you only pay for what you win.</p>
     </div>
     <p class="muted">Waiting for the host to start… Keep this page open.</p>
   </div>`;
@@ -198,7 +197,6 @@ function viewCatalogue() {
 
 function viewLot() {
   const r = S.room, i = r.current_lot, l = r.lots[i];
-  if (S.curLot !== i) { S.curLot = i; if (S.myBids[i] == null) S.myBids[i] = 0; }
   app.innerHTML = `<div class="screen" style="gap:10px">
     <div class="row" style="justify-content:space-between">
       <span class="eyebrow" style="margin:0">Lot ${i + 1} of ${r.lots.length}</span>
@@ -207,45 +205,44 @@ function viewLot() {
     ${mediaHtml(l, 'phone', 'lot-img')}
     <div class="serif" style="font-size:1.4rem">${esc(l.title)}</div>
     ${l.text ? `<div class="muted small"><i>“${esc(l.text)}”</i></div>` : ''}
-    <div class="mybid">Your bid <b id="mine">0</b><span class="muted">Points left: <span id="left">100</span></span></div>
+    <div class="standing" id="standing"></div>
     <div class="chips">
-      <button class="chip" id="minus">−10</button>
-      <button class="chip" id="plus">+10</button>
+      <button class="chip" id="b1">Bid 5</button>
+      <button class="chip" id="b2">Bid 10</button>
       <button class="chip all" id="all">All in</button>
     </div>
+    <div class="muted">Your budget: <b id="budget">100</b> points <span class="small">(you only pay if you win)</span></div>
     <div class="status" id="st"></div>
   </div>`;
-  $('#plus').addEventListener('click', () => setBid(S.myBids[i] + 10));
-  $('#minus').addEventListener('click', () => setBid(S.myBids[i] - 10));
-  $('#all').addEventListener('click', () => setBid(available(i)));
+  $('#b1').addEventListener('click', () => placeBid(+$('#b1').dataset.v));
+  $('#b2').addEventListener('click', () => placeBid(+$('#b2').dataset.v));
+  $('#all').addEventListener('click', () => placeBid(+$('#all').dataset.v));
   startVideos(app);
   tick();
 }
 
-function setBid(v) {
-  const r = S.room, i = r.current_lot;
-  if (r.phase !== 'lot' || i !== S.curLot || timeLeft() <= 0) return;
-  v = Math.max(0, Math.min(available(i), v));
-  if (v === S.myBids[i]) { if (v === available(i) && v > 0) flash("That's all your points."); return; }
-  S.myBids[i] = v;
-  navigator.vibrate?.(15);
+async function placeBid(points) {
+  const r = S.room, lot = r.current_lot;
+  if (r.phase !== 'lot' || timeLeft() <= 0 || S.sending || !points) return;
+  const { top } = lotStanding(S.bids, lot);
+  if (top && top.bidder === S.bidder) return flash("You're already the highest bidder.");
+  if (top && points <= top.points) return flash('Someone just bid higher. Try again.');
+  if (points > budget()) return flash("That's more than your budget.");
+  S.sending = true;
+  navigator.vibrate?.(20);
+  const row = { room: S.code, lot, bidder: S.bidder, nickname: S.nickname, points, updated_at: new Date(serverNow()).toISOString() };
+  // Show it straight away; the next poll confirms it.
+  S.bids = [...S.bids.filter(b => !(b.lot === lot && b.bidder === S.bidder)), row];
   refresh();
-  $('#st').textContent = 'Saving…';
-  clearTimeout(S.sendTimer);
-  S.sendTimer = setTimeout(() => sendBid(i, v), 250);
-}
-
-async function sendBid(lot, points) {
-  const { error } = await sb.from('bids').upsert(
-    { room: S.code, lot, bidder: S.bidder, nickname: S.nickname, points, updated_at: new Date().toISOString() },
-    { onConflict: 'room,lot,bidder' },
-  );
-  const st = $('#st');
+  flash('Bidding…');
+  const { error } = await sb.from('bids').upsert(row, { onConflict: 'room,lot,bidder' });
   if (error) {
     console.warn(error);
-    if (st) st.textContent = 'Bidding is closed for this lot.';
-    loadMyBids(true).then(refresh); // fall back to what the server has
-  } else if (st && S.myBids[lot] === points) st.textContent = 'Bid placed ✓';
+    flash('Bidding is closed for this lot.');
+    S.bids = await fetchBids(S.code).catch(() => S.bids);
+  } else flash(`You bid ${points} ✓`);
+  S.sending = false;
+  refresh();
 }
 
 function flash(msg) { const st = $('#st'); if (st) st.textContent = msg; }
@@ -262,7 +259,7 @@ function tick() {
   t.textContent = Math.ceil(left);
   t.classList.toggle('low', left <= 5);
   if (left <= 0) {
-    ['#plus', '#minus', '#all'].forEach(s => $(s) && ($(s).disabled = true));
+    ['#b1', '#b2', '#all'].forEach(s => $(s) && ($(s).disabled = true));
     const st = $('#st'); if (st && !st.dataset.closed) { st.dataset.closed = 1; st.textContent = 'Going once… going twice…'; }
   }
 }
@@ -271,26 +268,42 @@ function refresh() {
   const r = S.room;
   const p = $('#pno'); if (p && S.paddle) p.textContent = S.paddle;
   const h = app.querySelector('.paddle .head'); if (h && S.paddle) h.textContent = S.paddle;
-  if (r.phase === 'lot' && $('#mine')) {
-    const i = r.current_lot, mine = S.myBids[i] || 0, left = available(i) - mine;
-    $('#mine').textContent = mine;
-    $('#left').textContent = left;
-    if (timeLeft() > 0) {
-      $('#plus').disabled = left <= 0;
-      $('#all').disabled = left <= 0;
-      $('#minus').disabled = mine <= 0;
-    }
+  if (r.phase !== 'lot' || !$('#standing')) return;
+  const { top } = lotStanding(S.bids, r.current_lot);
+  const mine = !!top && top.bidder === S.bidder;
+  const cash = budget();
+  $('#budget').textContent = cash;
+  $('#standing').className = 'standing' + (mine ? ' mine' : top ? ' other' : '');
+  $('#standing').innerHTML = !top ? `<span class="muted">No bids yet. Open the bidding!</span>`
+    : mine ? `🏆 You're the highest bidder at <b>${top.points}</b>`
+    : `Current bid <b>${top.points}</b> · ${esc(who(S.bidders, top))}`;
+  const base = top ? top.points : 0;
+  const opts = [base + MIN_STEP, base + 2 * MIN_STEP];
+  [['#b1', opts[0]], ['#b2', opts[1]]].forEach(([id, v]) => { const b = $(id); b.dataset.v = v; b.textContent = `Bid ${v}`; });
+  $('#all').dataset.v = cash;
+  $('#all').textContent = `All in: ${cash}`;
+  if (timeLeft() > 0) {
+    $('#b1').disabled = mine || S.sending || opts[0] > cash;
+    $('#b2').disabled = mine || S.sending || opts[1] > cash;
+    $('#all').disabled = mine || S.sending || cash <= base;
   }
 }
 
 function viewSold() {
-  const r = S.room, i = r.current_lot, mine = S.myBids[i] || 0;
+  const r = S.room, i = r.current_lot;
   const last = i >= r.lots.length - 1;
+  if (!S.bidsLoaded) { app.innerHTML = `<div class="screen"><div class="gavel">🔨</div><div class="callout sold" style="font-size:4.5rem">SOLD!</div></div>`; return; }
+  const { top, list } = lotStanding(S.bids, i);
+  const myBid = list.find(b => b.bidder === S.bidder);
+  const won = top && top.bidder === S.bidder;
   app.innerHTML = `<div class="screen">
     <div class="gavel">🔨</div>
     <div class="callout sold" style="font-size:4.5rem">SOLD!</div>
-    <p style="font-size:1.25rem">${mine ? `You bid <b class="gold">${mine}</b> points on Lot ${i + 1}.` : `You sat out Lot ${i + 1}.`}</p>
-    <p class="muted">Points left: <b>${TOTAL_POINTS - totalSpent()}</b> · ${last ? 'That was the last lot. The results will appear here.' : 'Next lot coming up…'}</p>
+    <p style="font-size:1.3rem">${!top ? 'No bids. The lot is passed.'
+      : won ? `🎉 You won Lot ${i + 1} for <b class="gold">${top.points}</b> points!`
+      : `Lot ${i + 1} SOLD to <b class="gold">${esc(who(S.bidders, top))}</b> for <b class="gold">${top.points}</b>.`}</p>
+    ${myBid && !won ? `<p class="muted">Your bid was ${myBid.points}. You keep those points.</p>` : ''}
+    <p class="muted">Budget left: <b>${TOTAL_POINTS - spentOnWins(S.bids, S.bidder, i + 1)}</b> · ${last ? 'That was the last lot. The results will appear here.' : 'Next lot coming up…'}</p>
   </div>`;
 }
 
@@ -298,32 +311,37 @@ const NEW_AUCTION = `<a class="btn" href="host.html">Start your own auction</a>`
 
 function viewReveal() {
   const r = S.room, step = Math.min(r.reveal_step, 2);
-  if (!S.allBids) {
+  if (!S.bidsLoaded) {
     app.innerHTML = `<div class="screen"><div style="font-size:4rem">👀</div><h1>The results are in</h1><p class="muted">Loading…</p></div>`;
     return;
   }
-  const res = computeResults(r, S.allBids);
-  const spent = r.lots.map((_, i) => S.myBids[i] || 0);
-  const myTop = spent.some(Boolean) ? argmax(spent) : -1;
+  const res = computeResults(r, S.bids);
+  const won = wonLots();
   const titles = ['The results', 'Who made what?', "Auctioneer's notes"];
   const lotLine = i => `Lot ${i + 1} · ${esc(r.lots[i].title)}`;
+  const sold = i => {
+    const t = res.lots[i].top;
+    if (!t) return '<span class="muted">Unsold</span>';
+    return t.bidder === S.bidder ? `<b class="gold">Won by you</b> for ${t.points}` : `SOLD to ${esc(who(S.bidders, t))} for ${t.points}`;
+  };
   let body = '';
 
   if (step === 0) {
     const order = r.lots.map((_, i) => i).sort((a, b) => res.totals[b] - res.totals[a]);
+    const max = Math.max(...res.totals, 1);
     body = !res.grand ? `<p class="muted">No bids came in. Every lot went unsold.</p>` : `
       <div class="m-list">${order.map(i => `
         <div class="m-rank ${i === res.winner ? 'win' : ''}">
           ${mediaHtml(r.lots[i])}
           <div class="m-body">
             <div class="m-title">${i === res.winner ? '🏆 ' : ''}${lotLine(i)}</div>
-            <div class="m-bar"><div style="width:${res.shares[i]}%"></div></div>
-            <div class="muted small">${res.totals[i]} points · ${res.shares[i]}%${spent[i] ? ` · <b class="gold">you: ${spent[i]}</b>` : ''}</div>
+            <div class="m-bar"><div style="width:${(res.totals[i] / max) * 100}%"></div></div>
+            <div class="small">${sold(i)}</div>
           </div>
         </div>`).join('')}</div>
-      <p class="m-verdict">${myTop < 0 ? 'You sat this auction out.'
-        : res.totals[myTop] === res.totals[res.winner] ? '🎯 Your biggest bid went to the winner.'
-        : `Your biggest bid went to Lot ${myTop + 1}. The room preferred Lot ${res.winner + 1}.`}</p>`;
+      <p class="m-verdict">${won.length
+        ? `You won ${won.length} lot${won.length > 1 ? 's' : ''} for ${won.reduce((a, w) => a + w.price, 0)} of your ${TOTAL_POINTS} points.`
+        : "You didn't win a lot this time."}</p>`;
   }
   if (step === 1) {
     body = `<div class="m-list">${r.lots.map((l, i) => `
@@ -332,13 +350,13 @@ function viewReveal() {
         <div class="m-body">
           <div class="m-title">${lotLine(i)}</div>
           <div class="m-maker ${esc(l.maker)}">${MAKER_LABEL[l.maker] || esc(l.maker)}</div>
-          <div class="muted small">${res.shares[i]}% of points${spent[i] ? ` · <b class="gold">you: ${spent[i]}</b>` : ''}</div>
+          <div class="small">${sold(i)}</div>
         </div>
       </div>`).join('')}</div>
-      ${myTop >= 0 ? `<p class="m-verdict">You trusted the <b class="gold">${MAKER_LABEL[r.lots[myTop].maker] || esc(r.lots[myTop].maker)}</b> version most.</p>` : ''}`;
+      ${won.length ? `<p class="m-verdict">You bought: ${won.map(w => `<b class="gold">${MAKER_LABEL[r.lots[w.i].maker] || esc(r.lots[w.i].maker)}</b>`).join(', ')}.</p>` : ''}`;
   }
   if (step === 2) {
-    body = `<ol class="notes m-notes">${auctioneerNotes(r, res).map(n => `<li>${n}</li>`).join('')}</ol>
+    body = `<ol class="notes m-notes">${auctioneerNotes(r, res, S.bidders).map(n => `<li>${n}</li>`).join('')}</ol>
       <p class="muted" style="margin-top:22px">Thanks for bidding, Paddle #${S.paddle ?? ''}!</p>
       ${NEW_AUCTION}`;
   }

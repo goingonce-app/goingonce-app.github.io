@@ -13,7 +13,7 @@ AI makes campaigns faster and cheaper, but audiences often find AI ads soulless,
 | Theory | What it says | How Going Once uses it |
 |---|---|---|
 | **Jagged frontier** (Dell'Acqua et al., 2023) | AI is excellent at some tasks and quietly bad at others, and the edge is hard to see in advance. | Versions are tagged AI / Hybrid / Human and tested side by side, blind. The reveal shows on which side of the frontier *this* brief fell, and the Auctioneer's notes say so explicitly. |
-| **Rapid prototyping & testing with real users** | Put cheap prototypes in front of real people early and let behaviour, not opinion, decide. | A full test takes about 10 minutes in any room with a projector. No login, no app install, under 60 seconds of effort per audience member. Bidding a scarce budget (100 points across all lots) reveals preference better than a 1–5 rating. |
+| **Rapid prototyping & testing with real users** | Put cheap prototypes in front of real people early and let behaviour, not opinion, decide. | A full test takes about 10 minutes in any room with a projector. No login, no app install, under 60 seconds of effort per audience member. Competing with a scarce budget (100 points, and you only pay for what you win) reveals real preference better than a 1–5 rating. |
 | **Confirmation bias** | We notice evidence that confirms what we already believe. | The audience bids *blind*, so their choice isn't coloured by knowing what's AI-made, and the team can't explain the result away: the maker is revealed only after the points are counted. The notes show how decisive the room was and how points split by maker, so a team's prior belief meets hard numbers. |
 
 ## How it works
@@ -22,8 +22,9 @@ AI makes campaigns faster and cheaper, but audiences often find AI ads soulless,
 2. **Share**: press *Done: get the code & QR*. The ad order is shuffled and the big screen shows a QR code, the 4-letter code and everyone who has joined (Paddle #1 Tomas, #2 Ona…).
 3. **Join**: people scan the QR, or open the main page and enter the code. They pick an optional nickname, get a paddle and see how it works while they wait.
 4. **Start**: the host presses *Start the auction* whenever they're ready. Late joiners can still come in.
-5. **Bid**: each ad gets 20 seconds: big on screen, live points total, +10 / −10 / All in on phones (100 points in total across all ads) → *Going once… Going twice… SOLD!* → bids lock.
-6. **Results**, one click per step, shown on the big screen **and on every phone**: ranking (with "you: 40" on each phone) → who made what (flip cards) → three Auctioneer's notes → *New auction*.
+5. **Bid** like a real auction: each ad gets 20 seconds. The big screen shows the **current highest bid, who holds it** ("#2 Tomas holds the bid") and the bid ladder. Phones show the same and offer *Bid +5*, *Bid +10* or *All in*; you can't outbid yourself. A new top bid in the last 5 seconds resets the clock to 5 seconds (max +30 s), so nobody gets sniped. → *Going once… Going twice… SOLD to #2 Tomas for 40 points!* → bids lock.
+   - **Budget:** everyone has 100 points for the whole auction and **only pays for ads they win**; losing bids cost nothing.
+6. **Results**, one click per step, shown on the big screen **and on every phone**: ads ranked by selling price with who bought each ("SOLD to #1 Tomas for 75"; phones say "Won by you") → who made what (flip cards) → three Auctioneer's notes (top price and its maker, biggest bidding war, points paid per maker) → *New auction*.
 
 Every screen also offers **Start your own auction**, so one link works for everyone.
 

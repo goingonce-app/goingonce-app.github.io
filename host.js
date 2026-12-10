@@ -2,8 +2,9 @@ import qrcode from 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 import {
   sb, serverNow, $, esc, getParam, setParam, randomCode, cleanCode, shuffle, fetchRoom, fetchBids, fetchBidders,
   totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes,
-} from './shared.js?v=8';
-import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=8';
+  lotStanding, who,
+} from './shared.js?v=9';
+import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=9';
 
 const app = $('#app');
 const S = {
@@ -103,16 +104,7 @@ function update() {
       names.innerHTML = S.bidders.map((b, i) => `<span class="paddle-chip"><b>#${i + 1}</b> ${esc(b.nickname || 'Bidder')}</span>`).join('');
     }
   }
-  if (r.phase === 'lot') {
-    const lotBids = S.bids.filter(b => b.lot === r.current_lot && b.points > 0);
-    const total = lotBids.reduce((a, b) => a + b.points, 0);
-    const el = $('#lot-total'); if (el) countTo(el, total);
-    const c = $('#lot-bidders'); if (c) c.textContent = `${lotBids.length} of ${S.bidders.length}`;
-  }
-  if (r.phase === 'sold') {
-    const p = $('#sold-pts');
-    if (p && !$('#sold-after').classList.contains('hidden')) countTo(p, lotTotal(r.current_lot));
-  }
+  if (r.phase === 'lot') drawStanding();
 }
 
 function tick() {
@@ -361,8 +353,13 @@ function viewPreview() {
 
 /* ---------------- lots ---------------- */
 
+const SNIPE_SECONDS = 5;    // a new top bid in the last 5 s resets the clock to 5 s…
+const MAX_EXTRA_SECONDS = 30; // …but a lot never runs more than 30 s over
+
 async function startLot(i) {
   S.locking = false;
+  S.topKey = '';
+  S.extra = 0;
   const ends = new Date(serverNow() + LOT_SECONDS * 1000).toISOString();
   await save({ phase: 'lot', current_lot: i, lot_ends_at: ends });
   render();
@@ -383,15 +380,46 @@ function viewLot(r) {
       <div class="timer" id="timer">${LOT_SECONDS}</div>
       <div class="stat-label">seconds left</div>
       <hr class="rule">
-      <div class="bigpts" id="lot-total" data-val="0">0</div>
-      <div class="stat-label">points bid</div>
-      <div style="margin-top:18px; font-size:1.3rem"><span id="lot-bidders" class="gold">0</span> <span class="muted">paddles bidding</span></div>
+      <div class="stat-label">Current bid</div>
+      <div class="bigpts" id="top-pts" data-val="0">0</div>
+      <div class="leader" id="leader"><span class="muted">No bids yet. Who'll open?</span></div>
+      <ol class="ladder" id="ladder"></ol>
     </div>
   </div>
   <div class="host-bar"><button class="btn ghost" id="hammer">Bring down the hammer now</button></div>`;
   $('#hammer').addEventListener('click', closeLot);
   startVideos(app);
+  drawStanding();
   tick();
+}
+
+/** Live: highest bid, who holds it, and the bid ladder. Also guards against last-second sniping. */
+function drawStanding() {
+  const r = S.room;
+  const { top, list } = lotStanding(S.bids, r.current_lot);
+  const key = top ? `${top.bidder}:${top.points}` : '';
+  const el = $('#top-pts');
+  if (!el) return;
+  countTo(el, top ? top.points : 0, 400);
+  if (key !== S.topKey) {
+    const fresh = S.topKey !== undefined && key;
+    S.topKey = key;
+    $('#leader').innerHTML = top
+      ? `<span class="gold">${esc(who(S.bidders, top))}</span> <span class="muted">holds the bid</span>`
+      : `<span class="muted">No bids yet. Who'll open?</span>`;
+    $('#ladder').innerHTML = list.slice(0, 5).map((b, i) =>
+      `<li class="${i === 0 ? 'top' : ''}"><span>${esc(who(S.bidders, b))}</span><b>${b.points}</b></li>`).join('');
+    if (fresh) {
+      el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+      // Real auctioneers don't drop the hammer on a fresh bid: give the room a few more seconds.
+      const left = new Date(r.lot_ends_at).getTime() - serverNow();
+      if (left > 0 && left < SNIPE_SECONDS * 1000 && (S.extra || 0) < MAX_EXTRA_SECONDS * 1000) {
+        const add = SNIPE_SECONDS * 1000 - left;
+        S.extra = (S.extra || 0) + add;
+        save({ lot_ends_at: new Date(serverNow() + SNIPE_SECONDS * 1000).toISOString() }).catch(() => {});
+      }
+    }
+  }
 }
 
 async function closeLot() {
@@ -404,19 +432,21 @@ async function closeLot() {
   render();
 }
 
-function lotTotal(i) { return S.bids.filter(b => b.lot === i).reduce((a, b) => a + b.points, 0); }
-
 function viewSold(r) {
   const i = r.current_lot;
   const last = i >= r.lots.length - 1;
+  const { top } = lotStanding(S.bids, i);
   app.innerHTML = `
   <div class="overlay" id="sold">
     <div id="callout"></div>
     <div id="sold-after" class="hidden">
       <div class="sold-line">Lot ${i + 1} <span class="muted">·</span> <i>${esc(r.lots[i].title)}</i></div>
-      <div class="sold-line" id="sold-for">SOLD for <b class="gold" id="sold-pts">${lotTotal(i)}</b> points</div>
+      ${top
+        ? `<div class="sold-line">SOLD to <b class="gold">${esc(who(S.bidders, top))}</b></div>
+           <div class="sold-line">for <b class="gold" id="sold-pts">${top.points}</b> points</div>`
+        : `<div class="sold-line muted">No bids. The lot is passed.</div>`}
       <div style="margin-top:36px">
-        <button class="btn primary big" id="next">${last ? 'On to the reveal →' : `Next: Lot ${i + 2} →`}</button>
+        <button class="btn primary big" id="next">${last ? 'On to the results →' : `Next: Lot ${i + 2} →`}</button>
       </div>
     </div>
   </div>`;
@@ -446,9 +476,8 @@ function showSoldAfter() {
   el.classList.remove('hidden');
   const c = $('#callout');
   if (c && !c.querySelector('.sold')) c.innerHTML = `<div class="gavel">🔨</div><div class="callout sold" style="animation:none">SOLD!</div>`;
-  const total = lotTotal(S.room.current_lot);
-  if (!total) { $('#sold-for').innerHTML = '<span class="muted">No bids. The lot is passed.</span>'; return; }
-  const p = $('#sold-pts'); p.dataset.val = 0; countTo(p, total, 900);
+  const p = $('#sold-pts');
+  if (p) { const v = +p.textContent; p.dataset.val = 0; countTo(p, v, 900); }
 }
 
 /* ---------------- reveal ---------------- */
@@ -476,6 +505,11 @@ function viewReveal(r) {
   requestAnimationFrame(() => requestAnimationFrame(() => animateReveal(step, res)));
 }
 
+function soldLine(res, i) {
+  const t = res.lots[i].top;
+  return t ? `SOLD to <b class="gold">${esc(who(S.bidders, t))}</b> for <b class="gold">${t.points}</b>` : '<span class="muted">Unsold</span>';
+}
+
 function revealRanking(r, res) {
   if (!res.grand) return `<p class="muted" style="font-size:1.3rem">No bids came in. Every lot went unsold.</p>`;
   const order = r.lots.map((_, i) => i).sort((a, b) => res.totals[b] - res.totals[a]);
@@ -484,10 +518,11 @@ function revealRanking(r, res) {
     <div class="rank ${i === res.winner ? 'win' : ''}">
       ${mediaHtml(r.lots[i])}
       <div><div class="name">${i === res.winner ? '🏆 ' : ''}Lot ${i + 1} · ${esc(r.lots[i].title)}</div>
-        <div class="bar"><div data-w="${(res.totals[i] / max) * 100}"></div></div></div>
-      <div class="pts">${res.totals[i]}<small>${res.shares[i]}% of points</small></div>
+        <div class="bar"><div data-w="${(res.totals[i] / max) * 100}"></div></div>
+        <div class="muted" style="margin-top:6px">${soldLine(res, i)}${res.lots[i].count > 1 ? ` · ${res.lots[i].count} bidders` : ''}</div></div>
+      <div class="pts">${res.totals[i]}<small>points</small></div>
     </div>`).join('')}</div>
-    <p class="muted" style="margin-top:20px">${res.grand} points from ${new Set(S.bids.filter(b => b.points > 0).map(b => b.bidder)).size} bidders.</p>`;
+    <p class="muted" style="margin-top:20px">${res.bidders} bidders took part.</p>`;
 }
 
 function revealMakers(r, res) {
@@ -499,13 +534,13 @@ function revealMakers(r, res) {
       <div class="face back ${esc(l.maker)}">
         <div class="muted small">Lot ${i + 1} · ${esc(l.title)}</div>
         <div class="maker">${MAKER_LABEL[l.maker] || esc(l.maker)}</div>
-        <div style="margin-top:10px">${i === res.winner && res.grand ? '🏆 ' : ''}<b class="gold">${res.shares[i]}%</b> of the room's points</div>
+        <div style="margin-top:10px">${i === res.winner && res.grand ? '🏆 ' : ''}${soldLine(res, i)}</div>
       </div>
     </div>`).join('')}</div>`;
 }
 
 function revealNotes(r, res) {
-  return `<ol class="notes">${auctioneerNotes(r, res).map((n, i) => `<li style="animation-delay:${i * 0.5}s">${n}</li>`).join('')}</ol>`;
+  return `<ol class="notes">${auctioneerNotes(r, res, S.bidders).map((n, i) => `<li style="animation-delay:${i * 0.5}s">${n}</li>`).join('')}</ol>`;
 }
 
 function animateReveal(step) {

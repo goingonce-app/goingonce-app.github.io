@@ -29,7 +29,7 @@ The team uploads 2–4 versions of one ad (e.g. AI-made, hybrid, human-made). Ea
 1. Host creates the auction and adds all ads, THEN gets the code + QR (lobby). No sealed-estimates step: the user found it confusing and removed it.
 2. People join via QR or the 4-letter code on the main page. The lobby shows each person who joined (Paddle #N name).
 3. Host presses Start whenever ready (lobby → Lot 1 directly; the catalogue/preview phase is no longer used).
-4. Each ad: 20 s, phones bid +10/−10/All in, 100 points total → Going once… SOLD!
+4. Each ad is a REAL ascending auction (user asked 2026-12-10): highest bid wins (tie → earliest updated_at), everyone sees the current bid + who holds it, phones bid top+5 / top+10 / All in, can't outbid yourself. 100-point budget per person, only pay for lots you win. Anti-snipe: new top bid in last 5 s resets clock to 5 s (max +30 s; host does this). Shared maths: lotStanding/who/spentOnWins/computeResults in shared.js. Results rank lots by hammer price and say who bought each.
 5. Reveal (3 steps: ranking → who made what → notes) shows on the big screen AND every phone.
 Every entry screen offers "Start your own auction" so one link serves everyone.
 - rooms.estimates is now always [] (column kept; schema unchanged).

@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js?v=8';
+import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js?v=9';
 
 /* Server clock sync. Devices' clocks can be off by many seconds, which would make
    countdowns disagree. Every Supabase response carries a Date header (1 s resolution);
@@ -74,7 +74,7 @@ export async function fetchRoom(code) {
 }
 
 export async function fetchBids(code) {
-  const { data, error } = await sb.from('bids').select('lot,bidder,nickname,points').eq('room', code);
+  const { data, error } = await sb.from('bids').select('lot,bidder,nickname,points,updated_at').eq('room', code);
   if (error) throw error;
   return data || [];
 }
@@ -168,56 +168,76 @@ export function startVideos(root = document) {
   });
 }
 
-/* ---------- reveal maths, shared by host and phones ---------- */
+/* ---------- auction maths, shared by host and phones ---------- */
+// Real auction rules: on each lot every bidder has one standing bid (their highest).
+// The lot goes to the highest bid; on a tie, whoever got there first wins.
+// You only pay for lots you win, out of a budget of TOTAL_POINTS.
+
+export const MIN_STEP = 5;
+
+/** Bids on one lot, best first, plus the leader (or null). */
+export function lotStanding(bids, lot) {
+  const list = bids.filter(b => b.lot === lot && b.points > 0)
+    .sort((a, b) => b.points - a.points || String(a.updated_at).localeCompare(String(b.updated_at)));
+  return { top: list[0] || null, list };
+}
+
+/** "#2 Tomas" for a bid or bidder row. */
+export function who(bidders, row) {
+  if (!row) return '';
+  const i = bidders.findIndex(b => b.bidder === row.bidder);
+  const name = row.nickname || bidders[i]?.nickname || 'Bidder';
+  return i >= 0 ? `#${i + 1} ${name}` : name;
+}
+
+/** Points a bidder has already spent on lots they won, before `beforeLot`. */
+export function spentOnWins(bids, bidderId, beforeLot) {
+  let spent = 0;
+  for (let i = 0; i < beforeLot; i++) {
+    const { top } = lotStanding(bids, i);
+    if (top && top.bidder === bidderId) spent += top.points;
+  }
+  return spent;
+}
 
 /** Everything the reveal needs, from the room and all its bids. */
 export function computeResults(r, bids) {
-  const totals = totalsByLot(bids, r.lots.length);
+  const lots = r.lots.map((_, i) => {
+    const { top, list } = lotStanding(bids, i);
+    return { price: top ? top.points : 0, top, count: list.length };
+  });
+  const totals = lots.map(l => l.price);
   const shares = toShares(totals);
   const grand = totals.reduce((a, b) => a + b, 0);
   const winner = argmax(totals);
-  const teams = r.estimates.map(e => {
-    const diffs = e.split.map((g, i) => g - shares[i]);
-    const error = Math.round(diffs.reduce((a, d) => a + Math.abs(d), 0) / 2);
-    const pick = argmax(e.split);
-    // "Called it" = the lot this teammate rated highest really was (joint) top of the room.
-    return { ...e, diffs, error, pick, called: grand > 0 && totals[pick] === totals[winner] };
-  });
-  // Each bidder's favourite = the lot they put the most points on.
-  const per = {};
-  for (const b of bids) if (b.points > 0) (per[b.bidder] ||= Array(r.lots.length).fill(0))[b.lot] = b.points;
-  const favs = Object.values(per).map(argmax);
-  const bidders = favs.length;
-  const backedWinner = favs.filter(f => totals[f] === totals[winner]).length;
-  return { totals, shares, grand, winner, teams, bidders, backedWinner };
+  const bidders = new Set(bids.filter(b => b.points > 0).map(b => b.bidder)).size;
+  return { lots, totals, shares, grand, winner, bidders };
 }
 
-/** Three rule-based sentences for the end of the reveal (HTML; titles escaped). */
-export function auctioneerNotes(r, res) {
+const makerWord = m => (m === 'AI' ? 'AI-made' : m === 'Human' ? 'human-made' : 'hybrid');
+
+/** Three rule-based sentences for the end of the reveal (HTML; user text escaped). */
+export function auctioneerNotes(r, res, bidders = []) {
   if (!res.grand) return ['No bids were placed, so the room gave no verdict. Run it again with a bigger crowd.'];
-  const label = m => (m === 'AI' ? 'AI-made' : m === 'Human' ? 'human-made' : 'hybrid');
   const out = [];
-  const w = r.lots[res.winner];
-  const hasAI = r.lots.some(l => l.maker === 'AI');
-  let n1 = `The room's favourite was Lot ${res.winner + 1}, “${esc(w.title)}”, the <b>${label(w.maker)}</b> version, with ${res.shares[res.winner]}% of all points.`;
-  if (hasAI) n1 += w.maker === 'AI'
+  const w = res.winner, L = r.lots[w], top = res.lots[w].top;
+  let n1 = `Top price: Lot ${w + 1}, “${esc(L.title)}”, the <b>${makerWord(L.maker)}</b> version, SOLD to ${esc(who(bidders, top))} for ${top.points} points.`;
+  if (r.lots.some(l => l.maker === 'AI')) n1 += L.maker === 'AI'
     ? ' On this brief, AI was inside its frontier.'
     : ' On this brief, the AI version fell outside its frontier.';
   out.push(n1);
 
-  const n = res.bidders, k = res.backedWinner;
-  out.push(k / n >= 0.6
-    ? `${k} of ${n} bidder${n > 1 ? 's' : ''} put their biggest bid on the winner. A clear verdict.`
-    : `Only ${k} of ${n} bidder${n > 1 ? 's' : ''} put their biggest bid on the winner. The room was split, so test again before you commit.`);
+  const c = argmax(res.lots.map(l => l.count));
+  out.push(res.lots[c].count > 1
+    ? `Biggest bidding war: Lot ${c + 1} (${makerWord(r.lots[c].maker)}), with ${res.lots[c].count} people competing for it.`
+    : 'No real bidding wars: no lot drew more than one bidder. Try a bigger room.');
 
   const byMaker = {};
-  r.lots.forEach((l, i) => (byMaker[l.maker] = (byMaker[l.maker] || 0) + res.shares[i]));
-  const parts = Object.entries(byMaker).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${label(m)} ${v}%`);
-  out.push(`Points by maker: ${parts.join(', ')}. If that's not what your team expected, that's exactly what this test is for.`);
+  r.lots.forEach((l, i) => (byMaker[l.maker] = (byMaker[l.maker] || 0) + res.totals[i]));
+  const parts = Object.entries(byMaker).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${makerWord(m)} ${v}`);
+  out.push(`Points paid by maker: ${parts.join(', ')}. If that's not what your team expected, that's exactly what this test is for.`);
   return out;
 }
-
-
 
 /**
  * GitHub Pages lets browsers keep old copies of pages for ~10 minutes, so a phone could

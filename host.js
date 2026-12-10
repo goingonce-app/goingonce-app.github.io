@@ -2,9 +2,9 @@ import qrcode from 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 import {
   sb, serverNow, $, esc, getParam, setParam, randomCode, cleanCode, shuffle, fetchRoom, fetchBids, fetchBidders,
   totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes,
-  lotStanding, who,
-} from './shared.js?v=10';
-import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=10';
+  lotStanding, who, watchForUpdates,
+} from './shared.js?v=11';
+import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=11';
 
 const app = $('#app');
 const S = {
@@ -35,6 +35,8 @@ async function boot() {
     render();
     poll();
     setInterval(tick, 200);
+    // Pick up a newer version of the site by itself, but never mid-lot (the host is the clock).
+    watchForUpdates(() => S.room?.phase !== 'lot' && !S.locking);
   } catch (e) {
     console.error(e);
     fatal('Could not reach the database. Check your connection and refresh.', true);
@@ -444,10 +446,10 @@ function viewSold(r) {
       ${top
         ? `<div class="sold-line">SOLD to <b class="gold">${esc(who(S.bidders, top))}</b> for <b class="gold" id="sold-pts">${top.points}</b> points</div>`
         : `<div class="sold-line muted">No bids. The lot is passed.</div>`}
-      <div style="margin-top:36px">
-        <button class="btn primary big" id="next">${last ? 'On to the results →' : `Next: Lot ${i + 2} →`}</button>
-      </div>
     </div>
+  </div>
+  <div class="host-bar sold-bar hidden" id="sold-bar">
+    <button class="btn primary big" id="next">${last ? 'On to the results →' : `Next: Lot ${i + 2} →`}</button>
   </div>`;
   $('#next').addEventListener('click', async () => {
     if (last) { await save({ phase: 'reveal', reveal_step: 0 }); render(); }
@@ -473,7 +475,8 @@ async function runGavel() {
 function showSoldAfter() {
   const el = $('#sold-after'); if (!el) return;
   el.classList.remove('hidden');
-  $('#sold')?.classList.add('done'); // shrink the gavel so the Next button always fits
+  $('#sold')?.classList.add('done');
+  $('#sold-bar')?.classList.remove('hidden'); // shrink the gavel so the Next button always fits
   const c = $('#callout');
   if (c && !c.querySelector('.sold')) c.innerHTML = `<div class="gavel">🔨</div><div class="callout sold" style="animation:none">SOLD!</div>`;
   const p = $('#sold-pts');

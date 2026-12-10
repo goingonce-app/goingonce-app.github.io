@@ -285,3 +285,5 @@ body:has(.host-bar) .wrap { padding-bottom: 130px; }
 .overlay.done .gavel { font-size: clamp(3rem, 7vh, 6rem); }
 .overlay.done .callout.sold { font-size: clamp(3.5rem, 14vh, 9rem); }
 .overlay.done .sold-line { margin-top: 10px; }
+/* The Next button on the sold screen is pinned to the corner, above the overlay, so it can never be pushed off-screen */
+.sold-bar { z-index: 60; }

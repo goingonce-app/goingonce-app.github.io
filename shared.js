@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js?v=10';
+import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js?v=11';
 
 /* Server clock sync. Devices' clocks can be off by many seconds, which would make
    countdowns disagree. Every Supabase response carries a Date header (1 s resolution);

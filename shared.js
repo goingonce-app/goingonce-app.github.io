@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=4';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=5';
 
 /* Server clock sync. Devices' clocks can be off by many seconds, which would make
    countdowns disagree. Every Supabase response carries a Date header (1 s resolution);
@@ -220,3 +220,16 @@ export function auctioneerNotes(r, res) {
   return out;
 }
 
+
+/**
+ * Compare-and-swap update on a room: only writes if every field in `expect` still has
+ * the value we read. Lets several phones add estimates at once without overwriting
+ * each other. Returns true if the write happened, false if someone changed it first.
+ */
+export async function casUpdate(code, expect, patch) {
+  let q = sb.from('rooms').update(patch).eq('code', code);
+  for (const [k, v] of Object.entries(expect)) q = q.eq(k, typeof v === 'object' ? JSON.stringify(v) : v);
+  const { data, error } = await q.select('code');
+  if (error) throw error;
+  return data.length > 0;
+}

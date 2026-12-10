@@ -250,3 +250,14 @@ body:has(.host-bar) .wrap { padding-bottom: 130px; }
 .m-notes li { font-size: 1.15rem; padding: 12px 0 12px 48px; }
 .m-notes li::before { width: 34px; height: 34px; top: 12px; font-size: 1rem; }
 .phone .screen a.btn { width: 100%; min-height: 58px; }
+
+/* Team: seal your guess (phone) */
+.seal-row { grid-template-columns: 72px 1fr; align-items: start; }
+.seal-row img, .seal-row video { width: 72px; height: 72px; }
+.stepper { display: grid; grid-template-columns: 52px 1fr 52px; gap: 6px; margin-top: 8px; }
+.stepper button { min-height: 46px; border-radius: 12px; border: 1px solid var(--gold); background: #1f1910; color: var(--gold2); font: 700 1.05rem var(--sans); touch-action: manipulation; }
+.stepper input { text-align: center; font: 700 1.3rem var(--serif); padding: 6px; }
+.seal-foot { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0 calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(180deg, transparent, var(--bg) 30%); }
+.seal-foot .counter { font-size: 1.8rem; }
+.qr.qr-team { display: inline-block; padding: 12px; box-shadow: 0 0 0 4px var(--gold), 0 14px 40px rgba(0,0,0,.5); }
+.qr.qr-team svg { width: 240px; }

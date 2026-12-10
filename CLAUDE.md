@@ -28,7 +28,7 @@ The team uploads 2–4 versions of one ad (e.g. AI-made, hybrid, human-made). Ea
 ## Flow
 1. index.html: start an auction (host.html) or join with code (bid.html?room=CODE).
 2. Host setup: random 4-letter room, ?room=CODE in URL (refresh resumes). Brand, 2–4 lots: title, image (upload or URL), optional text, maker (hidden from audience).
-3. Sealed estimates: teammates split 100 points across lots (live counter), shown as sealed envelopes.
+3. Sealed estimates: teammates seal their OWN guesses on their phones via the team link bid.html?room=CODE&seal=1 (host shows QR + link, envelopes appear live). Host never types names/splits.
 4. Lobby: shuffle lot order, big QR, code, live bidder count.
 5. Catalogue preview on big screen and phones.
 6. Each lot: 20 s countdown, live points, bidder count → "Going once… Going twice… SOLD!" with gavel, bids lock, "Lot N SOLD for X points", next lot.
@@ -42,6 +42,7 @@ The team uploads 2–4 versions of one ad (e.g. AI-made, hybrid, human-made). Ea
 Auction-house: dark background, gold accents, serif headings, dramatic on a projector. Phones mobile-first, big tap targets, one decision per screen, under 60 s, plain words. No login anywhere.
 
 ## Conventions / decisions
+- rooms.estimates is written by several phones at once: always use casUpdate() (compare-and-swap on estimates/lots/phase) from shared.js, never a blind update. Estimates only accepted while phase='setup'.
 - Cache busting: every local script/import carries ?v=N (html script tags, style.css links + imports in host.js, bid.js, shared.js, index.html). Bump N everywhere on each deploy (GitHub Pages caches 10 min); all files must use the same N or modules load twice.
 - Lots can be images or videos: shared.js mediaHtml()/startVideos(). Big screen plays with sound (falls back to muted + button); phones muted inline, tap for sound. 50 MB upload cap.
 - Shuffling lots in the lobby also reorders every estimate's split so indexes stay aligned.

@@ -1,9 +1,9 @@
 import qrcode from 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 import {
   sb, serverNow, $, esc, getParam, setParam, randomCode, cleanCode, shuffle, fetchRoom, fetchBids, fetchBidders,
-  totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes,
-} from './shared.js?v=4';
-import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=4';
+  totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes, casUpdate,
+} from './shared.js?v=5';
+import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=5';
 
 const app = $('#app');
 const S = {
@@ -64,6 +64,7 @@ async function save(patch) {
 
 async function poll() {
   try {
+    if (S.room && S.room.phase === 'setup') await pollEnvelopes();
     if (S.room && S.room.phase !== 'setup') {
       const [bids, bidders] = await Promise.all([fetchBids(S.code), fetchBidders(S.code)]);
       S.bids = bids; S.bidders = bidders;
@@ -161,7 +162,8 @@ function viewLots() {
     $('#lots-err').textContent = err || '';
     if (err) return;
     // A changed number of lots makes older estimates meaningless.
-    const estimates = r.estimates.filter(e => e.split.length === r.lots.length);
+    const fresh = await fetchRoom(S.code);
+    const estimates = fresh.estimates.filter(e => e.split.length === r.lots.length);
     await save({ brand: r.brand.trim(), lots: cleanLots(), estimates });
     S.setupStep = 'estimates'; setParam('step', 'estimates'); render();
   });
@@ -291,32 +293,33 @@ function stepsBar(on) {
 
 /* ---------------- setup: sealed estimates ---------------- */
 
+function teamUrl() { return new URL(`bid.html?room=${S.code}&seal=1`, location.href).href; }
+
+function qrSvg(url, cell = 8) {
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  return qr.createSvgTag({ cellSize: cell, margin: 1, scalable: true });
+}
+
 function viewEstimates() {
   const r = S.room;
-  const even = evenSplit(r.lots.length);
+  const url = teamUrl();
   app.innerHTML = `
   <div class="wrap">
     ${stepsBar(1)}
     <div class="eyebrow">Step 2 · Sealed estimates</div>
-    <h1>Seal your gut feeling.</h1>
-    <p class="muted">Each teammate guesses how the room's ${TOTAL_POINTS} points will split across the lots. Pass the laptop around; each estimate is sealed as soon as it's saved.</p>
-    <div class="row" style="align-items:flex-start; gap:28px">
-      <div class="card" style="flex:1; min-width:300px; max-width:520px">
-        <label for="est-name">Teammate name</label>
-        <input id="est-name" type="text" maxlength="30" placeholder="e.g. Sam">
-        <div style="margin-top:14px">
-          ${r.lots.map((l, i) => `
-            <div class="est-row">
-              <div><span class="lot-num">Lot ${i + 1}</span> ${esc(l.title)} <span class="muted small">(${esc(l.maker)})</span></div>
-              <input type="number" min="0" max="100" step="1" inputmode="numeric" data-i="${i}" value="${even[i]}">
-            </div>`).join('')}
+    <h1>Team: seal your gut feeling.</h1>
+    <p class="muted">Each teammate scans this code and, on their own phone, guesses how the audience will split its ${TOTAL_POINTS} points across the lots. Nobody sees anyone else's numbers until the reveal.</p>
+    <div class="row" style="align-items:flex-start; gap:36px">
+      <div class="center" style="min-width:260px">
+        <div class="qr qr-team">${qrSvg(url)}</div>
+        <p class="small" style="margin-top:14px">Team link (send it in your chat):</p>
+        <div class="row" style="justify-content:center; gap:8px">
+          <input type="text" readonly value="${esc(url)}" id="team-url" style="max-width:300px; font-size:.85rem">
+          <button class="btn ghost" id="copy" style="padding:10px 14px">Copy</button>
         </div>
-        <div class="row" style="margin-top:12px">
-          <div>Total: <span class="counter" id="est-sum">100</span> / 100</div>
-          <span class="spacer"></span>
-          <button class="btn primary" id="seal">Seal it ✉️</button>
-        </div>
-        <div class="status err" id="est-err"></div>
+        <p class="muted small">Only share this with the team, not the audience.</p>
       </div>
       <div style="flex:1; min-width:280px">
         <h3>Sealed envelopes <span class="muted" id="env-count"></span></h3>
@@ -328,64 +331,66 @@ function viewEstimates() {
       <button class="btn ghost" id="back">← Edit lots</button>
       <span class="spacer"></span>
       <span class="status err" id="open-err"></span>
-      <button class="btn primary big" id="open">Shuffle lots &amp; open the lobby →</button>
+      <button class="btn primary big" id="open">Close envelopes &amp; open the lobby →</button>
     </div>
   </div>`;
-  const inputs = [...app.querySelectorAll('.est-row input')];
-  const sumNow = () => inputs.reduce((a, i) => a + (parseInt(i.value, 10) || 0), 0);
-  const refresh = () => {
-    const s = sumNow(), el = $('#est-sum');
-    el.textContent = s;
-    el.className = 'counter ' + (s === 100 ? 'ok' : 'bad');
-  };
-  inputs.forEach(i => i.addEventListener('input', refresh));
-  refresh();
-  $('#seal').addEventListener('click', async () => {
-    const name = $('#est-name').value.trim();
-    const split = inputs.map(i => Math.max(0, Math.min(100, parseInt(i.value, 10) || 0)));
-    const sum = split.reduce((a, b) => a + b, 0);
-    if (!name) return ($('#est-err').textContent = 'Add a name first.');
-    if (sum !== 100) return ($('#est-err').textContent = `The split must add up to exactly 100 (now ${sum}).`);
-    if (r.estimates.some(e => e.name.toLowerCase() === name.toLowerCase())) return ($('#est-err').textContent = `${name} already sealed an estimate.`);
-    $('#est-err').textContent = '';
-    await save({ estimates: [...r.estimates, { name, split }] });
-    $('#est-name').value = '';
-    inputs.forEach((i, k) => (i.value = even[k]));
-    refresh(); drawEnvelopes(); $('#est-name').focus();
+  $('#copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(url); $('#copy').textContent = 'Copied ✓'; }
+    catch { $('#team-url').select(); }
   });
   $('#back').addEventListener('click', () => { S.setupStep = 'lots'; setParam('step', null); render(); });
   $('#open').addEventListener('click', openLobby);
+  S.envKey = '';
   drawEnvelopes();
 }
 
-function evenSplit(n) {
-  const base = Math.floor(100 / n);
-  return Array.from({ length: n }, (_, i) => base + (i < 100 - base * n ? 1 : 0));
+/** Teammates seal from their phones, so the host polls for new envelopes. */
+async function pollEnvelopes() {
+  if (S.room.phase !== 'setup' || S.setupStep !== 'estimates') return;
+  const fresh = await fetchRoom(S.code);
+  if (fresh && S.room.phase === 'setup') { S.room.estimates = fresh.estimates; drawEnvelopes(); }
 }
 
 function drawEnvelopes() {
-  const r = S.room;
+  const r = S.room, box = $('#envelopes');
+  if (!box) return;
+  const key = JSON.stringify(r.estimates.map(e => e.name));
+  if (key === S.envKey) return;
+  S.envKey = key;
   $('#env-count').textContent = `(${r.estimates.length})`;
-  $('#envelopes').innerHTML = r.estimates.length
-    ? r.estimates.map((e, i) => `<div class="envelope"><button class="del" data-i="${i}" title="Remove">×</button>${esc(e.name)}</div>`).join('')
-    : `<p class="muted">No envelopes yet. Add at least one to compare gut vs. room.</p>`;
-  $('#envelopes').querySelectorAll('.del').forEach(b => b.addEventListener('click', async () => {
-    if (!confirm(`Tear up ${r.estimates[b.dataset.i].name}'s envelope?`)) return;
-    await save({ estimates: r.estimates.filter((_, i) => i !== +b.dataset.i) });
+  box.innerHTML = r.estimates.length
+    ? r.estimates.map((e, i) => `<div class="envelope"><button class="del" data-name="${esc(e.name)}" title="Tear up">×</button>${esc(e.name)}</div>`).join('')
+    : `<p class="muted">Waiting for the first envelope… They appear here as soon as someone seals.</p>`;
+  box.querySelectorAll('.del').forEach(b => b.addEventListener('click', async () => {
+    const name = b.dataset.name;
+    if (!confirm(`Tear up ${name}'s envelope? They can seal a new one.`)) return;
+    for (let k = 0; k < 6; k++) {
+      const fresh = await fetchRoom(S.code);
+      const next = fresh.estimates.filter(e => e.name !== name);
+      if (await casUpdate(S.code, { estimates: fresh.estimates }, { estimates: next })) { S.room.estimates = next; break; }
+    }
     drawEnvelopes();
   }));
 }
 
 async function openLobby() {
-  const r = S.room;
-  if (!r.estimates.length) return ($('#open-err').textContent = 'Seal at least one estimate first.');
-  // Shuffle the running order so lot position gives nothing away; keep each estimate aligned with its lot.
-  const order = shuffle(r.lots.map((_, i) => i));
-  const lots = order.map(i => r.lots[i]);
-  const estimates = r.estimates.map(e => ({ name: e.name, split: order.map(i => e.split[i]) }));
-  setParam('step', null);
-  await save({ lots, estimates, phase: 'lobby', current_lot: 0, reveal_step: 0, lot_ends_at: null });
-  render();
+  for (let k = 0; k < 6; k++) {
+    const fresh = await fetchRoom(S.code);
+    const r = Object.assign(S.room, { estimates: fresh.estimates });
+    if (!r.estimates.length) return ($('#open-err').textContent = 'Wait for at least one sealed envelope.');
+    // Shuffle the running order so lot position gives nothing away; keep each estimate aligned with its lot.
+    const order = shuffle(r.lots.map((_, i) => i));
+    const lots = order.map(i => r.lots[i]);
+    const estimates = r.estimates.map(e => ({ name: e.name, split: order.map(i => e.split[i]) }));
+    const ok = await casUpdate(S.code, { estimates: fresh.estimates, phase: 'setup' },
+      { lots, estimates, phase: 'lobby', current_lot: 0, reveal_step: 0, lot_ends_at: null });
+    if (ok) {
+      Object.assign(S.room, { lots, estimates, phase: 'lobby', current_lot: 0, reveal_step: 0, lot_ends_at: null });
+      setParam('step', null);
+      return render();
+    }
+  }
+  $('#open-err').textContent = 'Envelopes are still arriving, try again.';
 }
 
 /* ---------------- lobby / preview ---------------- */
@@ -393,13 +398,10 @@ async function openLobby() {
 function joinUrl() { return new URL('bid.html?room=' + S.code, location.href).href; }
 
 function viewLobby() {
-  const qr = qrcode(0, 'M');
-  qr.addData(joinUrl());
-  qr.make();
   app.innerHTML = `
   <div class="wrap">
     <div class="lobby">
-      <div class="qr">${qr.createSvgTag({ cellSize: 10, margin: 1, scalable: true })}</div>
+      <div class="qr">${qrSvg(joinUrl(), 10)}</div>
       <div>
         <div class="eyebrow">${esc(S.room.brand || 'Tonight’s sale')} · Lots shuffled ✓</div>
         <h1 style="font-size:clamp(2rem,4vw,3.4rem)">Grab a paddle.</h1>

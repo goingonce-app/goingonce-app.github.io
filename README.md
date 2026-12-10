@@ -20,7 +20,7 @@ AI makes campaigns faster and cheaper, but audiences often find AI ads soulless,
 
 1. **index.html**: start an auction or join with a code.
 2. **Setup** (host.html): a random 4-letter room code is created and kept in the URL (`?room=CODE`), so a refresh resumes. Add a brand name and 2–4 lots: title, an image **or video** (upload or URL), optional ad text, and *who made it* (hidden from the audience).
-3. **Sealed estimates**: each teammate splits 100 points across the lots (live counter, must equal 100). Saved estimates appear as sealed envelopes showing only the name.
+3. **Sealed estimates**: the host screen shows a *team* QR code and link (`bid.html?room=CODE&seal=1`). Each teammate opens it on their own phone, types their own name and splits 100 points across the lots (live counter, must equal 100). Envelopes appear on the host screen live, showing only the name; the host never types anyone's guess. Envelopes close when the lobby opens.
 4. **Lobby**: lot order is shuffled, then a big QR code, the room code and a live count of bidders are shown.
 5. **Catalogue**: every lot on the big screen and on phones.
 6. **Each lot**: 20-second countdown, live points total, number of paddles bidding → *Going once… Going twice… SOLD!* → bids lock → *"Lot N SOLD for X points"*.

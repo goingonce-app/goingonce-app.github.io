@@ -41,6 +41,7 @@ Every entry screen offers "Start your own auction" so one link serves everyone.
 Auction-house: dark background, gold accents, serif headings, dramatic on a projector. Phones mobile-first, big tap targets, one decision per screen, under 60 s, plain words. No login anywhere.
 
 ## Conventions / decisions
-- Cache busting: every local script/import carries ?v=N (html script tags, style.css links + imports in host.js, bid.js, shared.js, index.html). Bump N everywhere on each deploy (GitHub Pages caches 10 min); all files must use the same N or modules load twice.
+- Versioning: before each deploy run ./bump-version.sh (bumps version.txt, APP_VERSION in config.js and every ?v= stamp). Phones poll version.txt every 20 s and reload themselves (outside lot/sold) when a newer version is live, because GitHub Pages lets browsers cache pages ~10 min.
+- Phones re-poll instantly on visibilitychange/pageshow/online (screen lock, app switch) and redraw if a view throws, so they can't get stuck.
 - Lots can be images or videos: shared.js mediaHtml()/startVideos(). Big screen plays with sound (falls back to muted + button); phones muted inline, tap for sound. 50 MB upload cap.
 - The host browser is the clock: it moves phase lot → sold when lot_ends_at passes.

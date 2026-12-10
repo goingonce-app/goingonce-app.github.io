@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=7';
+import { SUPABASE_URL, SUPABASE_KEY, APP_VERSION } from './config.js?v=8';
 
 /* Server clock sync. Devices' clocks can be off by many seconds, which would make
    countdowns disagree. Every Supabase response carries a Date header (1 s resolution);
@@ -218,3 +218,24 @@ export function auctioneerNotes(r, res) {
 }
 
 
+
+/**
+ * GitHub Pages lets browsers keep old copies of pages for ~10 minutes, so a phone could
+ * run yesterday's code. Every 20 s, ask for version.txt (bypassing every cache); if a newer
+ * version is live and it's a safe moment, reload. Bids and paddle live in the database
+ * and localStorage, so a reload loses nothing.
+ */
+export function watchForUpdates(safeNow) {
+  const check = async () => {
+    try {
+      const res = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
+      const live = (await res.text()).trim();
+      if (!res.ok || !/^\d+$/.test(live) || +live <= APP_VERSION || !safeNow()) return;
+      // Reload at most once per new version, so a slow cache can't cause a reload loop.
+      try { if (sessionStorage.getItem('goingonce:reloadedFor') === live) return; sessionStorage.setItem('goingonce:reloadedFor', live); } catch {}
+      location.reload();
+    } catch {}
+  };
+  setInterval(check, 20000);
+  check();
+}

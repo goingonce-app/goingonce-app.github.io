@@ -1,8 +1,8 @@
 import {
   sb, serverNow, $, esc, mediaHtml, startVideos, getParam, cleanCode, fetchRoom, fetchBidders, fetchBids,
-  computeResults, auctioneerNotes, argmax, MAKER_LABEL,
-} from './shared.js?v=7';
-import { POLL_MS, TOTAL_POINTS } from './config.js?v=7';
+  computeResults, auctioneerNotes, argmax, MAKER_LABEL, watchForUpdates,
+} from './shared.js?v=8';
+import { POLL_MS, TOTAL_POINTS } from './config.js?v=8';
 
 const app = $('#app');
 const S = {
@@ -99,7 +99,12 @@ async function afterJoin() {
   await sb.from('bidders').upsert({ room: S.code, bidder: S.bidder, nickname: S.nickname }, { onConflict: 'room,bidder', ignoreDuplicates: true });
   await Promise.all([loadPaddle(), loadMyBids()]);
   render();
-  poll();
+  setInterval(poll, POLL_MS);
+  // Phones pause pages when the screen locks or another app opens: catch up the moment it's back.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  window.addEventListener('pageshow', () => poll());
+  window.addEventListener('online', () => poll());
+  watchForUpdates(() => !['lot', 'sold'].includes(S.room?.phase));
   setInterval(tick, 200);
 }
 
@@ -118,7 +123,10 @@ async function loadMyBids(includeCurrent = false) {
   for (const b of data || []) if (includeCurrent || b.lot !== S.curLot) S.myBids[b.lot] = b.points;
 }
 
+let polling = false;
 async function poll() {
+  if (polling) return; // one request at a time
+  polling = true;
   try {
     const r = await fetchRoom(S.code);
     if (r) {
@@ -130,7 +138,7 @@ async function poll() {
       render();
     }
   } catch (e) { console.warn('poll failed', e); }
-  setTimeout(poll, POLL_MS);
+  polling = false;
 }
 
 /* ---- points ---- */
@@ -146,7 +154,13 @@ function render() {
   const key = [r.phase, r.current_lot, r.phase === 'reveal' ? r.reveal_step + ':' + !!S.allBids : ''].join(':');
   if (key !== S.view) {
     S.view = key;
-    ({ setup: viewWaiting, lobby: viewWaiting, preview: viewCatalogue, lot: viewLot, sold: viewSold, reveal: viewReveal })[r.phase]();
+    try {
+      ({ setup: viewWaiting, lobby: viewWaiting, preview: viewCatalogue, lot: viewLot, sold: viewSold, reveal: viewReveal })[r.phase]();
+    } catch (e) {
+      console.error(e);
+      S.view = ''; // draw it again on the next poll instead of getting stuck
+      if (r.phase === 'reveal') S.allBids = null;
+    }
   }
   refresh();
 }

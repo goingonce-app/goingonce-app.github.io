@@ -2,8 +2,8 @@ import qrcode from 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 import {
   sb, serverNow, $, esc, getParam, setParam, randomCode, cleanCode, shuffle, fetchRoom, fetchBids, fetchBidders,
   totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes,
-} from './shared.js?v=7';
-import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=7';
+} from './shared.js?v=8';
+import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=8';
 
 const app = $('#app');
 const S = {

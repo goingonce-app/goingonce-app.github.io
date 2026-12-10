@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Going Once — the ad auction</title>
+  <meta name="description" content="A live auction where your audience bids on the ads they'd trust most.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔨</text></svg>">
+</head>
+<body>
+  <main class="hero">
+    <div class="gavel-logo">🔨</div>
+    <div class="eyebrow">The ad auction house</div>
+    <h1>Going Once</h1>
+    <p class="lead">Put your AI, hybrid and human-made ads up for auction. Your audience bids on the ones they'd trust most, without knowing who made them. Then see if your team's gut was right.</p>
+    <hr class="rule" style="width:240px">
+    <div class="row" style="justify-content:center; gap:18px; flex-direction:column">
+      <a class="btn primary big" href="host.html">Start an auction</a>
+      <span class="muted small">or</span>
+      <form class="join-form" id="join">
+        <input id="code" type="text" placeholder="CODE" maxlength="8" autocomplete="off" autocapitalize="characters" aria-label="Room code">
+        <button class="btn" type="submit">Join with code</button>
+      </form>
+    </div>
+  </main>
+  <script type="module">
+    import { cleanCode } from './shared.js';
+    document.getElementById('join').addEventListener('submit', e => {
+      e.preventDefault();
+      const code = cleanCode(document.getElementById('code').value);
+      if (code.length >= 4) location.href = 'bid.html?room=' + code;
+      else document.getElementById('code').focus();
+    });
+  </script>
+</body>
+</html>

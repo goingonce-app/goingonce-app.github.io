@@ -3,8 +3,8 @@ import {
   sb, serverNow, $, esc, getParam, setParam, randomCode, cleanCode, shuffle, fetchRoom, fetchBids, fetchBidders,
   totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes,
   lotStanding, who,
-} from './shared.js?v=9';
-import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=9';
+} from './shared.js?v=10';
+import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=10';
 
 const app = $('#app');
 const S = {
@@ -442,8 +442,7 @@ function viewSold(r) {
     <div id="sold-after" class="hidden">
       <div class="sold-line">Lot ${i + 1} <span class="muted">·</span> <i>${esc(r.lots[i].title)}</i></div>
       ${top
-        ? `<div class="sold-line">SOLD to <b class="gold">${esc(who(S.bidders, top))}</b></div>
-           <div class="sold-line">for <b class="gold" id="sold-pts">${top.points}</b> points</div>`
+        ? `<div class="sold-line">SOLD to <b class="gold">${esc(who(S.bidders, top))}</b> for <b class="gold" id="sold-pts">${top.points}</b> points</div>`
         : `<div class="sold-line muted">No bids. The lot is passed.</div>`}
       <div style="margin-top:36px">
         <button class="btn primary big" id="next">${last ? 'On to the results →' : `Next: Lot ${i + 2} →`}</button>
@@ -474,6 +473,7 @@ async function runGavel() {
 function showSoldAfter() {
   const el = $('#sold-after'); if (!el) return;
   el.classList.remove('hidden');
+  $('#sold')?.classList.add('done'); // shrink the gavel so the Next button always fits
   const c = $('#callout');
   if (c && !c.querySelector('.sold')) c.innerHTML = `<div class="gavel">🔨</div><div class="callout sold" style="animation:none">SOLD!</div>`;
   const p = $('#sold-pts');

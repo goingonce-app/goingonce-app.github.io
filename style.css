@@ -279,3 +279,9 @@ body:has(.host-bar) .wrap { padding-bottom: 130px; }
 .standing b { font-family: var(--serif); font-size: 1.6rem; color: var(--gold2); }
 .standing.mine { border-color: var(--green); background: rgba(76,154,99,.15); }
 .standing.other { border-color: var(--gold); }
+
+/* Sold screen: once the result shows, shrink the gavel + SOLD so the Next button always fits */
+.overlay { overflow-y: auto; }
+.overlay.done .gavel { font-size: clamp(3rem, 7vh, 6rem); }
+.overlay.done .callout.sold { font-size: clamp(3.5rem, 14vh, 9rem); }
+.overlay.done .sold-line { margin-top: 10px; }

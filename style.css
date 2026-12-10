@@ -261,3 +261,8 @@ body:has(.host-bar) .wrap { padding-bottom: 130px; }
 .seal-foot .counter { font-size: 1.8rem; }
 .qr.qr-team { display: inline-block; padding: 12px; box-shadow: 0 0 0 4px var(--gold), 0 14px 40px rgba(0,0,0,.5); }
 .qr.qr-team svg { width: 240px; }
+
+/* Lobby: who joined */
+.paddles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; max-height: 26vh; overflow: auto; }
+.paddle-chip { background: var(--card); border: 1px solid var(--gold); border-radius: 999px; padding: 6px 14px; font-size: 1.05rem; animation: callIn .4s ease-out; }
+.paddle-chip b { color: var(--gold2); margin-right: 4px; }

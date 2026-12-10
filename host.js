@@ -1,9 +1,9 @@
 import qrcode from 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 import {
   sb, serverNow, $, esc, getParam, setParam, randomCode, cleanCode, shuffle, fetchRoom, fetchBids, fetchBidders,
-  totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes, casUpdate,
-} from './shared.js?v=6';
-import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=6';
+  totalsByLot, toShares, argmax, countTo, sleep, MAKERS, MAKER_LABEL, mediaHtml, startVideos, MAX_UPLOAD_MB, computeResults, auctioneerNotes,
+} from './shared.js?v=7';
+import { LOT_SECONDS, POLL_MS, TOTAL_POINTS } from './config.js?v=7';
 
 const app = $('#app');
 const S = {
@@ -12,7 +12,6 @@ const S = {
   bids: [],
   bidders: [],
   view: '',            // key of what is currently drawn, to avoid redrawing forms
-  setupStep: getParam('step') === 'estimates' ? 'estimates' : 'lots',
   soldShown: new Set(), // lots whose SOLD animation already ran in this tab
   locking: false,
 };
@@ -64,7 +63,6 @@ async function save(patch) {
 
 async function poll() {
   try {
-    if (S.room && S.room.phase === 'setup') await pollEnvelopes();
     if (S.room && S.room.phase !== 'setup') {
       const [bids, bidders] = await Promise.all([fetchBids(S.code), fetchBidders(S.code)]);
       S.bids = bids; S.bidders = bidders;
@@ -84,10 +82,10 @@ function render() {
   $('#pill-brand').textContent = r.brand;
   $('#pill-bidders').classList.toggle('hidden', r.phase === 'setup');
 
-  const key = [r.phase, r.current_lot, r.reveal_step, S.setupStep].join(':');
+  const key = [r.phase, r.current_lot, r.reveal_step].join(':');
   if (key === S.view) return update();
   S.view = key;
-  ({ setup: r => S.setupStep === 'lots' ? viewLots() : viewEstimates(),
+  ({ setup: viewLots,
      lobby: viewLobby, preview: viewPreview, lot: viewLot, sold: viewSold, reveal: viewReveal })[r.phase](r);
   update();
 }
@@ -98,8 +96,12 @@ function update() {
   const r = S.room;
   if (r.phase === 'lobby') {
     const el = $('#joined-n'); if (el) countTo(el, S.bidders.length, 300);
-    const names = $('#joined-names');
-    if (names) names.textContent = S.bidders.slice(-8).map(b => b.nickname || 'Anonymous').join(' · ');
+    const w = $('#joined-word'); if (w) w.textContent = S.bidders.length === 1 ? 'person' : 'people';
+    const names = $('#joined-names'), key = S.bidders.map(b => b.bidder).join();
+    if (names && S.bidders.length && key !== S.namesKey) {
+      S.namesKey = key;
+      names.innerHTML = S.bidders.map((b, i) => `<span class="paddle-chip"><b>#${i + 1}</b> ${esc(b.nickname || 'Bidder')}</span>`).join('');
+    }
   }
   if (r.phase === 'lot') {
     const lotBids = S.bids.filter(b => b.lot === r.current_lot && b.points > 0);
@@ -149,7 +151,7 @@ function viewLots() {
       <button class="btn" id="add-lot">+ Add a lot</button>
       <span class="spacer"></span>
       <span class="status err" id="lots-err"></span>
-      <button class="btn primary big" id="to-est">Next: sealed estimates →</button>
+      <button class="btn primary big" id="to-est">Done: get the code &amp; QR →</button>
     </div>
   </div>`;
   $('#brand').addEventListener('input', e => { r.brand = e.target.value; saveSoon({ brand: r.brand }); });
@@ -161,11 +163,14 @@ function viewLots() {
     const err = validateLots();
     $('#lots-err').textContent = err || '';
     if (err) return;
-    // A changed number of lots makes older estimates meaningless.
-    const fresh = await fetchRoom(S.code);
-    const estimates = fresh.estimates.filter(e => e.split.length === r.lots.length);
-    await save({ brand: r.brand.trim(), lots: cleanLots(), estimates });
-    S.setupStep = 'estimates'; setParam('step', 'estimates'); render();
+    clearTimeout(saveTimer); pending = {};
+    $('#to-est').disabled = true;
+    // Shuffle the running order so lot position gives nothing away.
+    const lots = shuffle(cleanLots());
+    await save({ brand: r.brand.trim(), lots, estimates: [], phase: 'lobby', current_lot: 0, reveal_step: 0, lot_ends_at: null })
+      .catch(() => ($('#to-est').disabled = false));
+    setParam('step', null);
+    render();
   });
   drawLots();
 }
@@ -287,15 +292,11 @@ function saveSoon(patch) {
 function saveLotsSoon() { saveSoon({ lots: cleanLots() }); }
 
 function stepsBar(on) {
-  const names = ['1 · Catalogue', '2 · Sealed estimates', '3 · Lobby'];
+  const names = ['1 · Add your ads', '2 · Share the code', '3 · Run the auction'];
   return `<div class="steps">${names.map((n, i) => `<span class="${i === on ? 'on' : i < on ? 'done' : ''}">${i < on ? '✓ ' : ''}${n}</span>`).join('')}</div>`;
 }
 
-/* ---------------- setup: sealed estimates ---------------- */
-
 function siteHost() { const u = new URL('.', location.href); return (u.host + u.pathname).replace(/\/$/, ''); }
-
-function teamUrl() { return new URL(`bid.html?room=${S.code}&seal=1`, location.href).href; }
 
 function qrSvg(url, cell = 8) {
   const qr = qrcode(0, 'M');
@@ -304,113 +305,34 @@ function qrSvg(url, cell = 8) {
   return qr.createSvgTag({ cellSize: cell, margin: 1, scalable: true });
 }
 
-function viewEstimates() {
-  const r = S.room;
-  const url = teamUrl();
-  app.innerHTML = `
-  <div class="wrap">
-    ${stepsBar(1)}
-    <div class="eyebrow">Step 2 · Sealed estimates</div>
-    <h1>Team: seal your gut feeling.</h1>
-    <p class="muted">Each teammate scans the QR code (or enters the room code) and, on their own phone, guesses how the audience will split its ${TOTAL_POINTS} points across the lots. Nobody sees anyone else's numbers until the reveal.</p>
-    <div class="row" style="align-items:flex-start; gap:36px">
-      <div class="center" style="min-width:260px">
-        <div class="qr qr-team">${qrSvg(url)}</div>
-        <p style="margin:16px 0 4px">or go to <b class="gold">${esc(siteHost())}</b> → Join with code</p>
-        <div class="code-big" style="font-size:clamp(3rem,7vw,5rem)">${S.code}</div>
-      </div>
-      <div style="flex:1; min-width:280px">
-        <h3>Sealed envelopes <span class="muted" id="env-count"></span></h3>
-        <div class="envelopes" id="envelopes"></div>
-      </div>
-    </div>
-    <hr class="rule">
-    <div class="row">
-      <button class="btn ghost" id="back">← Edit lots</button>
-      <span class="spacer"></span>
-      <span class="status err" id="open-err"></span>
-      <button class="btn primary big" id="open">Close envelopes &amp; open the lobby →</button>
-    </div>
-  </div>`;
-  $('#back').addEventListener('click', () => { S.setupStep = 'lots'; setParam('step', null); render(); });
-  $('#open').addEventListener('click', openLobby);
-  S.envKey = '';
-  drawEnvelopes();
-}
-
-/** Teammates seal from their phones, so the host polls for new envelopes. */
-async function pollEnvelopes() {
-  if (S.room.phase !== 'setup' || S.setupStep !== 'estimates') return;
-  const fresh = await fetchRoom(S.code);
-  if (fresh && S.room.phase === 'setup') { S.room.estimates = fresh.estimates; drawEnvelopes(); }
-}
-
-function drawEnvelopes() {
-  const r = S.room, box = $('#envelopes');
-  if (!box) return;
-  const key = JSON.stringify(r.estimates.map(e => e.name));
-  if (key === S.envKey) return;
-  S.envKey = key;
-  $('#env-count').textContent = `(${r.estimates.length})`;
-  box.innerHTML = r.estimates.length
-    ? r.estimates.map((e, i) => `<div class="envelope"><button class="del" data-name="${esc(e.name)}" title="Tear up">×</button>${esc(e.name)}</div>`).join('')
-    : `<p class="muted">Waiting for the first envelope… They appear here as soon as someone seals.</p>`;
-  box.querySelectorAll('.del').forEach(b => b.addEventListener('click', async () => {
-    const name = b.dataset.name;
-    if (!confirm(`Tear up ${name}'s envelope? They can seal a new one.`)) return;
-    for (let k = 0; k < 6; k++) {
-      const fresh = await fetchRoom(S.code);
-      const next = fresh.estimates.filter(e => e.name !== name);
-      if (await casUpdate(S.code, { estimates: fresh.estimates }, { estimates: next })) { S.room.estimates = next; break; }
-    }
-    drawEnvelopes();
-  }));
-}
-
-async function openLobby() {
-  for (let k = 0; k < 6; k++) {
-    const fresh = await fetchRoom(S.code);
-    const r = Object.assign(S.room, { estimates: fresh.estimates });
-    if (!r.estimates.length) return ($('#open-err').textContent = 'Wait for at least one sealed envelope.');
-    // Shuffle the running order so lot position gives nothing away; keep each estimate aligned with its lot.
-    const order = shuffle(r.lots.map((_, i) => i));
-    const lots = order.map(i => r.lots[i]);
-    const estimates = r.estimates.map(e => ({ name: e.name, split: order.map(i => e.split[i]) }));
-    const ok = await casUpdate(S.code, { estimates: fresh.estimates, phase: 'setup' },
-      { lots, estimates, phase: 'lobby', current_lot: 0, reveal_step: 0, lot_ends_at: null });
-    if (ok) {
-      Object.assign(S.room, { lots, estimates, phase: 'lobby', current_lot: 0, reveal_step: 0, lot_ends_at: null });
-      setParam('step', null);
-      return render();
-    }
-  }
-  $('#open-err').textContent = 'Envelopes are still arriving, try again.';
-}
-
-/* ---------------- lobby / preview ---------------- */
+/* ---------------- lobby ---------------- */
 
 function joinUrl() { return new URL('bid.html?room=' + S.code, location.href).href; }
 
 function viewLobby() {
+  const r = S.room;
   app.innerHTML = `
   <div class="wrap">
+    ${stepsBar(1)}
     <div class="lobby">
       <div class="qr">${qrSvg(joinUrl(), 10)}</div>
       <div>
-        <div class="eyebrow">${esc(S.room.brand || 'Tonight’s sale')} · Lots shuffled ✓</div>
+        <div class="eyebrow">${esc(r.brand || 'Tonight’s sale')} · ${r.lots.length} ads under the hammer</div>
         <h1 style="font-size:clamp(2rem,4vw,3.4rem)">Grab a paddle.</h1>
-        <p style="font-size:1.4rem">Scan the code, or go to <b class="gold">${esc(new URL('bid.html', location.href).host + new URL('bid.html', location.href).pathname)}</b> and enter:</p>
+        <p style="font-size:1.3rem">Scan the QR code, or go to <b class="gold">${esc(siteHost())}</b> and enter the code:</p>
         <div class="code-big">${S.code}</div>
         <hr class="rule">
-        <div class="joined"><b id="joined-n">0</b> bidders in the room</div>
-        <p class="muted" id="joined-names"></p>
-        <div class="row" style="margin-top:20px">
-          <button class="btn primary big" id="go">Show the catalogue →</button>
+        <div class="joined"><b id="joined-n">0</b> <span id="joined-word">people</span> joined</div>
+        <div class="paddles" id="joined-names"><span class="muted">Waiting for the first person to join…</span></div>
+        <div class="row" style="margin-top:24px">
+          <button class="btn primary big" id="go">Start the auction →</button>
+          <span class="muted small">Start whenever everyone's in. People can still join late.</span>
         </div>
       </div>
     </div>
   </div>`;
-  $('#go').addEventListener('click', async () => { await save({ phase: 'preview' }); render(); });
+  $('#go').addEventListener('click', () => { $('#go').disabled = true; startLot(0); });
+  S.namesKey = '';
 }
 
 function catalogueHtml(lots) {
@@ -536,17 +458,17 @@ function results() { return computeResults(S.room, S.bids); }
 function viewReveal(r) {
   const step = r.reveal_step;
   const res = results();
-  const titles = ['The results', 'Who made what?', 'Open the envelopes', "Auctioneer's notes"];
-  const body = [revealRanking, revealMakers, revealEnvelopes, revealNotes][step](r, res);
+  const titles = ['The results', 'Who made what?', "Auctioneer's notes"];
+  const body = [revealRanking, revealMakers, revealNotes][Math.min(step, 2)](r, res);
   app.innerHTML = `
   <div class="wrap">
-    <div class="eyebrow">${esc(r.brand || 'The reveal')} · ${step + 1} / 4</div>
-    <h1>${titles[step]}</h1>
+    <div class="eyebrow">${esc(r.brand || 'The reveal')} · ${Math.min(step, 2) + 1} / 3</div>
+    <h1>${titles[Math.min(step, 2)]}</h1>
     ${body}
   </div>
   <div class="host-bar">
     ${step > 0 ? '<button class="btn ghost" id="prev">←</button>' : ''}
-    ${step < 3 ? `<button class="btn primary big" id="next">${['Lift the curtain →', 'Open the envelopes →', "Auctioneer's notes →"][step]}</button>`
+    ${step < 2 ? `<button class="btn primary big" id="next">${['Lift the curtain →', "Auctioneer's notes →"][step]}</button>`
                : '<a class="btn primary big" href="host.html">New auction</a>'}
   </div>`;
   $('#next')?.addEventListener('click', async () => { await save({ reveal_step: step + 1 }); render(); });
@@ -579,19 +501,6 @@ function revealMakers(r, res) {
         <div class="maker">${MAKER_LABEL[l.maker] || esc(l.maker)}</div>
         <div style="margin-top:10px">${i === res.winner && res.grand ? '🏆 ' : ''}<b class="gold">${res.shares[i]}%</b> of the room's points</div>
       </div>
-    </div>`).join('')}</div>`;
-}
-
-function revealEnvelopes(r, res) {
-  if (!r.estimates.length) return `<p class="muted">No sealed estimates this time.</p>`;
-  return `<div class="env-results">${res.teams.map((t, k) => `
-    <div class="letter" style="animation-delay:${k * 0.25}s">
-      <span class="stamp ${t.called ? 'yes' : 'no'}" style="animation-delay:${0.6 + k * 0.25}s">${t.called ? '✅ Called it' : '❌ Gut was wrong'}</span>
-      <h3>${esc(t.name)}</h3>
-      <table><tr><th>Lot</th><th>Guess</th><th>Room</th><th>Gap</th></tr>
-      ${r.lots.map((l, i) => `<tr><td>${i + 1} · ${esc(l.maker)}</td><td>${t.split[i]}</td><td>${res.shares[i]}</td><td>${t.diffs[i] > 0 ? '+' : ''}${t.diffs[i]}</td></tr>`).join('')}
-      </table>
-      <p style="margin:10px 0 0"><b>Off by ${t.error} points</b> <span style="opacity:.7">(points in the wrong place)</span></p>
     </div>`).join('')}</div>`;
 }
 

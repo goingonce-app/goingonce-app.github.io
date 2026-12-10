@@ -1,8 +1,8 @@
 import {
   sb, serverNow, $, esc, mediaHtml, startVideos, getParam, cleanCode, fetchRoom, fetchBidders, fetchBids,
-  computeResults, auctioneerNotes, argmax, MAKER_LABEL, casUpdate,
-} from './shared.js?v=6';
-import { POLL_MS, TOTAL_POINTS } from './config.js?v=6';
+  computeResults, auctioneerNotes, argmax, MAKER_LABEL,
+} from './shared.js?v=7';
+import { POLL_MS, TOTAL_POINTS } from './config.js?v=7';
 
 const app = $('#app');
 const S = {
@@ -38,8 +38,6 @@ async function boot() {
     S.room = await fetchRoom(S.code);
   } catch { return message('No connection', 'Check your internet and refresh the page.'); }
   if (!S.room) return viewEnterCode(`We couldn't find room ${esc(S.code)}. Check the code on the big screen.`);
-  // Before the lobby opens, only the team has the code: send them to seal their guess.
-  if (getParam('seal') !== null || (S.room.phase === 'setup' && getParam('bidder') === null)) return sealFlow();
 
   const saved = store('goingonce:joined:' + S.code);
   if (saved !== null) {
@@ -158,10 +156,16 @@ function paddleHtml() {
 }
 
 function viewWaiting() {
+  const n = S.room.lots.length;
   app.innerHTML = `<div class="screen">
     ${paddleHtml()}
-    <h2>Paddle #<span id="pno">${S.paddle ?? '…'}</span>${S.nickname ? ` · ${esc(S.nickname)}` : ''}</h2>
-    <p class="muted">You're in. Waiting for the auctioneer to open the sale…</p>
+    <h2>You're in!</h2>
+    <p style="font-size:1.15rem">Paddle #<span id="pno">${S.paddle ?? '…'}</span>${S.nickname ? ` · ${esc(S.nickname)}` : ''}</p>
+    <div class="card" style="text-align:left">
+      <b class="gold">How it works</b>
+      <p style="margin:.4em 0 0">You get <b>${TOTAL_POINTS} points</b>. ${n >= 2 ? `${n} ads` : 'The ads'} will appear one at a time, 20 seconds each. Spend your points on the ads you'd trust most. Points you spend are gone, so pace yourself.</p>
+    </div>
+    <p class="muted">Waiting for the host to start… Keep this page open.</p>
   </div>`;
 }
 
@@ -279,7 +283,7 @@ function viewSold() {
 const NEW_AUCTION = `<a class="btn" href="host.html">Start your own auction</a>`;
 
 function viewReveal() {
-  const r = S.room, step = r.reveal_step;
+  const r = S.room, step = Math.min(r.reveal_step, 2);
   if (!S.allBids) {
     app.innerHTML = `<div class="screen"><div style="font-size:4rem">👀</div><h1>The results are in</h1><p class="muted">Loading…</p></div>`;
     return;
@@ -287,7 +291,7 @@ function viewReveal() {
   const res = computeResults(r, S.allBids);
   const spent = r.lots.map((_, i) => S.myBids[i] || 0);
   const myTop = spent.some(Boolean) ? argmax(spent) : -1;
-  const titles = ['The results', 'Who made what?', "The team's guesses", "Auctioneer's notes"];
+  const titles = ['The results', 'Who made what?', "Auctioneer's notes"];
   const lotLine = i => `Lot ${i + 1} · ${esc(r.lots[i].title)}`;
   let body = '';
 
@@ -320,167 +324,17 @@ function viewReveal() {
       ${myTop >= 0 ? `<p class="m-verdict">You trusted the <b class="gold">${MAKER_LABEL[r.lots[myTop].maker] || esc(r.lots[myTop].maker)}</b> version most.</p>` : ''}`;
   }
   if (step === 2) {
-    body = !res.teams.length ? `<p class="muted">The team didn't seal any guesses this time.</p>` : `
-      <p class="muted">Before you bid, the team sealed their guesses. Here's how their gut did:</p>
-      <div class="m-list">${res.teams.map(t => `
-        <div class="m-env">
-          <div><div class="m-title">${esc(t.name)}</div>
-          <div class="muted small">Backed Lot ${t.pick + 1} · off by ${t.error} points</div></div>
-          <span class="m-stamp ${t.called ? 'yes' : 'no'}">${t.called ? '✅ Called it' : '❌ Gut was wrong'}</span>
-        </div>`).join('')}</div>`;
-  }
-  if (step === 3) {
     body = `<ol class="notes m-notes">${auctioneerNotes(r, res).map(n => `<li>${n}</li>`).join('')}</ol>
       <p class="muted" style="margin-top:22px">Thanks for bidding, Paddle #${S.paddle ?? ''}!</p>
       ${NEW_AUCTION}`;
   }
 
   app.innerHTML = `<div class="screen" style="justify-content:flex-start; text-align:left">
-    <div class="eyebrow">${esc(r.brand || 'The reveal')} · ${step + 1} / 4</div>
+    <div class="eyebrow">${esc(r.brand || 'The reveal')} · ${step + 1} / 3</div>
     <h2>${titles[step]}</h2>
     ${body}
-    ${step < 3 ? `<p class="muted small center" style="margin-top:auto">The next reveal appears here when the auctioneer moves on.</p>` : ''}
+    ${step < 2 ? `<p class="muted small center" style="margin-top:auto">The next reveal appears here when the auctioneer moves on.</p>` : ''}
   </div>`;
-}
-
-/* ================= Team: seal your own estimate ================= */
-// Opened from the host's team QR (bid.html?room=CODE&seal=1). Each teammate types
-// their own name and split on their own phone; the host never sees the numbers.
-
-const SEAL = { lotsKey: '', values: [], name: '', timer: null };
-const sealKey = () => 'goingonce:sealed:' + S.code;
-const lotsReady = r => r.lots.length >= 2 && r.lots.every(l => l.title && l.image_url);
-
-function sealFlow() {
-  sealRender();
-  clearInterval(SEAL.timer);
-  SEAL.timer = setInterval(async () => {
-    try { const r = await fetchRoom(S.code); if (r) { S.room = r; sealRender(); } } catch {}
-  }, 1500);
-}
-
-function sealRender() {
-  const r = S.room;
-  const mine = store(sealKey());
-  if (mine && r.estimates.some(e => e.name === mine)) return sealDone(mine);
-  if (r.phase !== 'setup') return sealClosed();
-  if (!lotsReady(r)) {
-    if (SEAL.lotsKey !== 'waiting') {
-      SEAL.lotsKey = 'waiting';
-      app.innerHTML = `<div class="screen"><div style="font-size:3.5rem">✉️</div><h2>Almost ready</h2>
-        <p class="muted">The host is still adding the ads. This page updates by itself.</p></div>`;
-    }
-    return;
-  }
-  const key = JSON.stringify(r.lots);
-  if (key === SEAL.lotsKey) return; // nothing changed: keep what they're typing
-  const changed = SEAL.lotsKey && SEAL.lotsKey !== 'waiting';
-  if (SEAL.values.length !== r.lots.length) SEAL.values = evenSplit(r.lots.length);
-  SEAL.lotsKey = key;
-  sealForm(changed);
-}
-
-function evenSplit(n) {
-  const base = Math.floor(100 / n);
-  return Array.from({ length: n }, (_, i) => base + (i < 100 - base * n ? 1 : 0));
-}
-
-function sealForm(changed) {
-  const r = S.room;
-  app.innerHTML = `<div class="screen" style="justify-content:flex-start; text-align:left; gap:12px">
-    <div class="eyebrow">${esc(r.brand || 'Going Once')} · Team only</div>
-    <h2 style="margin:0">Seal your guess</h2>
-    <p class="muted" style="margin:0">How will the audience split their 100 points across these ads? Your envelope stays sealed until the reveal.</p>
-    ${changed ? '<p class="status err" style="margin:0">The host just changed the ads. Check your numbers.</p>' : ''}
-    <input id="s-name" type="text" maxlength="30" placeholder="Your name" autocomplete="given-name" value="${esc(SEAL.name)}">
-    <div class="m-list">${r.lots.map((l, i) => `
-      <div class="m-rank seal-row">
-        ${mediaHtml(l)}
-        <div class="m-body">
-          <div class="m-title">Lot ${i + 1} · ${esc(l.title)}</div>
-          <div class="muted small">${MAKER_LABEL[l.maker] || esc(l.maker)}</div>
-          <div class="stepper">
-            <button type="button" data-i="${i}" data-d="-5">−5</button>
-            <input type="number" inputmode="numeric" min="0" max="100" data-i="${i}" value="${SEAL.values[i]}">
-            <button type="button" data-i="${i}" data-d="5">+5</button>
-          </div>
-        </div>
-      </div>`).join('')}</div>
-    <div class="seal-foot">
-      <div>Total <b id="s-sum" class="counter">100</b><span class="muted"> / 100</span></div>
-      <button class="btn primary" id="s-go" style="width:auto;min-height:52px">Seal it ✉️</button>
-    </div>
-    <div class="status err" id="s-err"></div>
-    <p class="muted small center">Not on the team? <a href="bid.html?room=${esc(S.code)}&bidder=1">Join as a bidder</a></p>
-  </div>`;
-  const inputs = [...app.querySelectorAll('.stepper input')];
-  const sync = () => {
-    SEAL.values = inputs.map(x => Math.max(0, Math.min(100, parseInt(x.value, 10) || 0)));
-    const sum = SEAL.values.reduce((a, b) => a + b, 0);
-    $('#s-sum').textContent = sum;
-    $('#s-sum').className = 'counter ' + (sum === 100 ? 'ok' : 'bad');
-  };
-  inputs.forEach(x => x.addEventListener('input', sync));
-  app.querySelectorAll('.stepper button').forEach(b => b.addEventListener('click', () => {
-    const x = inputs[+b.dataset.i];
-    x.value = Math.max(0, Math.min(100, (parseInt(x.value, 10) || 0) + +b.dataset.d));
-    sync();
-  }));
-  $('#s-name').addEventListener('input', e => (SEAL.name = e.target.value));
-  $('#s-go').addEventListener('click', seal);
-  sync();
-}
-
-async function seal() {
-  const name = $('#s-name').value.trim().slice(0, 30);
-  const split = SEAL.values.slice();
-  const sum = split.reduce((a, b) => a + b, 0);
-  const err = m => ($('#s-err').textContent = m);
-  if (!name) return err('Add your name first.');
-  if (sum !== 100) return err(`Your numbers must add up to exactly 100 (now ${sum}).`);
-  $('#s-go').disabled = true;
-  try {
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const r = await fetchRoom(S.code);
-      S.room = r;
-      if (r.phase !== 'setup') return sealClosed();
-      if (JSON.stringify(r.lots) !== SEAL.lotsKey) { SEAL.lotsKey = ''; sealRender(); return; }
-      if (r.estimates.some(e => e.name.toLowerCase() === name.toLowerCase())) {
-        $('#s-go').disabled = false;
-        return err(`Someone called ${name} already sealed a guess. Add an initial?`);
-      }
-      const ok = await casUpdate(S.code, { estimates: r.estimates, lots: r.lots, phase: 'setup' },
-        { estimates: [...r.estimates, { name, split }] });
-      if (ok) {
-        store(sealKey(), name);
-        S.room.estimates = [...r.estimates, { name, split }];
-        return sealDone(name);
-      }
-      await new Promise(res => setTimeout(res, 150 + Math.random() * 300)); // a teammate saved at the same moment: retry
-    }
-    err('Busy right now, try again.');
-  } catch (e) { err('Could not save: ' + (e.message || e)); }
-  $('#s-go').disabled = false;
-}
-
-function sealDone(name) {
-  if (SEAL.lotsKey === 'done') return;
-  SEAL.lotsKey = 'done';
-  app.innerHTML = `<div class="screen">
-    <div class="envelope" style="margin:0 auto">${esc(name)}</div>
-    <h2>Sealed.</h2>
-    <p class="muted">Your guess stays in the envelope until the reveal. No peeking, no changing your mind.</p>
-    <a class="btn" href="bid.html?room=${esc(S.code)}&bidder=1">Join the auction as a bidder too</a>
-  </div>`;
-}
-
-function sealClosed() {
-  if (SEAL.lotsKey === 'closed') return;
-  SEAL.lotsKey = 'closed';
-  clearInterval(SEAL.timer);
-  app.innerHTML = `<div class="screen"><div style="font-size:3.5rem">🔒</div><h2>Envelopes are closed</h2>
-    <p class="muted">The auction has started, so no more guesses can be sealed.</p>
-    <a class="btn primary" href="bid.html?room=${esc(S.code)}">Join as a bidder</a></div>`;
 }
 
 function message(title, body) {

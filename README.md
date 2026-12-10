@@ -2,7 +2,7 @@
 
 **A live auction where your audience bids on the ads they'd trust most, without knowing who made them.**
 
-Your team puts 2–4 versions of one ad under the hammer (AI-made, hybrid, human-made). Each teammate seals a guess of how the room will spend its points. The audience joins on their phones by QR code, gets 100 points, and bids lot by lot. The big screen calls *"Going once… going twice… SOLD!"*, then reveals the winning lot, who made each version, and how far the team's sealed guesses were from reality.
+Your team puts 2–4 versions of one ad under the hammer (AI-made, hybrid, human-made). The audience joins on their phones by QR code or a 4-letter code, gets 100 points, and bids ad by ad without knowing who made which. The big screen calls *"Going once… going twice… SOLD!"*, then everyone, on the big screen and on their own phone, sees the winner and who made each version.
 
 ## The problem
 
@@ -14,20 +14,18 @@ AI makes campaigns faster and cheaper, but audiences often find AI ads soulless,
 |---|---|---|
 | **Jagged frontier** (Dell'Acqua et al., 2023) | AI is excellent at some tasks and quietly bad at others, and the edge is hard to see in advance. | Versions are tagged AI / Hybrid / Human and tested side by side, blind. The reveal shows on which side of the frontier *this* brief fell, and the Auctioneer's notes say so explicitly. |
 | **Rapid prototyping & testing with real users** | Put cheap prototypes in front of real people early and let behaviour, not opinion, decide. | A full test takes about 10 minutes in any room with a projector. No login, no app install, under 60 seconds of effort per audience member. Bidding a scarce budget (100 points across all lots) reveals preference better than a 1–5 rating. |
-| **Confirmation bias** | We notice evidence that confirms what we already believe. | Teammates **seal** their estimates *before* the audience votes, so they can't be rationalised afterwards. The reveal opens each envelope, shows the error in points and stamps ✅ *Called it* or ❌ *Gut was wrong*. |
+| **Confirmation bias** | We notice evidence that confirms what we already believe. | The audience bids *blind*, so their choice isn't coloured by knowing what's AI-made, and the team can't explain the result away: the maker is revealed only after the points are counted. The notes show how decisive the room was and how points split by maker, so a team's prior belief meets hard numbers. |
 
 ## How it works
 
-1. **index.html**: start an auction or join with a code.
-2. **Setup** (host.html): a random 4-letter room code is created and kept in the URL (`?room=CODE`), so a refresh resumes. Add a brand name and 2–4 lots: title, an image **or video** (upload or URL), optional ad text, and *who made it* (hidden from the audience).
-3. **Sealed estimates**: the host screen shows a *team* QR code and the room code. Each teammate scans it, or enters the code on the main page (before the lobby opens, the code leads to the sealing screen), and on their own phone types their own name and splits 100 points across the lots (live counter, must equal 100). Envelopes appear on the host screen live, showing only the name; the host never types anyone's guess. Envelopes close when the lobby opens.
-4. **Lobby**: lot order is shuffled, then a big QR code, the room code and a live count of bidders are shown.
-5. **Catalogue**: every lot on the big screen and on phones.
-6. **Each lot**: 20-second countdown, live points total, number of paddles bidding → *Going once… Going twice… SOLD!* → bids lock → *"Lot N SOLD for X points"*.
-7. **Phones** (bid.html): optional nickname, Paddle #N, then +10 / −10 / All in chips. Each phone has 100 points in total across all lots. Every entry screen also offers **Start your own auction**, so one link works for everyone.
-8. **Reveal**, one click per step: ranking bars → curtain lifts and cards flip to show the maker → envelopes open (estimate vs. actual, error, stamp) → three rule-based Auctioneer's notes → *New auction*.
+1. **Create** (host.html, from "Start an auction"): add a brand name and 2–4 ads: title, an image **or video** (upload or URL), optional ad text, and *who made it* (hidden from the audience). A refresh resumes the same room (`?room=CODE`).
+2. **Share**: press *Done: get the code & QR*. The ad order is shuffled and the big screen shows a QR code, the 4-letter code and everyone who has joined (Paddle #1 Tomas, #2 Ona…).
+3. **Join**: people scan the QR, or open the main page and enter the code. They pick an optional nickname, get a paddle and see how it works while they wait.
+4. **Start**: the host presses *Start the auction* whenever they're ready. Late joiners can still come in.
+5. **Bid**: each ad gets 20 seconds: big on screen, live points total, +10 / −10 / All in on phones (100 points in total across all ads) → *Going once… Going twice… SOLD!* → bids lock.
+6. **Results**, one click per step, shown on the big screen **and on every phone**: ranking (with "you: 40" on each phone) → who made what (flip cards) → three Auctioneer's notes → *New auction*.
 
-**Scoring.** A teammate "called it" if the lot they gave the most points to was the room's winner. Error is the number of points they put in the wrong place: half the sum of |guess − actual share| across lots.
+Every screen also offers **Start your own auction**, so one link works for everyone.
 
 ## Videos
 

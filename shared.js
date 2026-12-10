@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=6';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=7';
 
 /* Server clock sync. Devices' clocks can be off by many seconds, which would make
    countdowns disagree. Every Supabase response carries a Date header (1 s resolution);
@@ -183,53 +183,38 @@ export function computeResults(r, bids) {
     // "Called it" = the lot this teammate rated highest really was (joint) top of the room.
     return { ...e, diffs, error, pick, called: grand > 0 && totals[pick] === totals[winner] };
   });
-  const bidders = new Set(bids.filter(b => b.points > 0).map(b => b.bidder)).size;
-  return { totals, shares, grand, winner, teams, bidders };
+  // Each bidder's favourite = the lot they put the most points on.
+  const per = {};
+  for (const b of bids) if (b.points > 0) (per[b.bidder] ||= Array(r.lots.length).fill(0))[b.lot] = b.points;
+  const favs = Object.values(per).map(argmax);
+  const bidders = favs.length;
+  const backedWinner = favs.filter(f => totals[f] === totals[winner]).length;
+  return { totals, shares, grand, winner, teams, bidders, backedWinner };
 }
 
 /** Three rule-based sentences for the end of the reveal (HTML; titles escaped). */
 export function auctioneerNotes(r, res) {
   if (!res.grand) return ['No bids were placed, so the room gave no verdict. Run it again with a bigger crowd.'];
+  const label = m => (m === 'AI' ? 'AI-made' : m === 'Human' ? 'human-made' : 'hybrid');
   const out = [];
   const w = r.lots[res.winner];
   const hasAI = r.lots.some(l => l.maker === 'AI');
-  let n1 = `The room's favourite was Lot ${res.winner + 1}, “${esc(w.title)}”, the <b>${w.maker === 'AI' ? 'AI-made' : w.maker === 'Human' ? 'human-made' : 'hybrid'}</b> version, with ${res.shares[res.winner]}% of all points.`;
+  let n1 = `The room's favourite was Lot ${res.winner + 1}, “${esc(w.title)}”, the <b>${label(w.maker)}</b> version, with ${res.shares[res.winner]}% of all points.`;
   if (hasAI) n1 += w.maker === 'AI'
     ? ' On this brief, AI was inside its frontier.'
     : ' On this brief, the AI version fell outside its frontier.';
   out.push(n1);
 
-  const m = res.teams.length;
-  const wrong = res.teams.filter(t => !t.called).length;
-  if (!m) out.push('Nobody sealed an estimate, so there was no gut feeling to test this time.');
-  else if (!wrong) out.push(`All ${m} teammate${m > 1 ? 's' : ''} backed the winner. That's rare: marketers pick the better-selling ad only about half the time.`);
-  else out.push(`${wrong} of ${m} teammate${m > 1 ? 's' : ''} backed the wrong lot. Gut feeling is a hypothesis, not a result.`);
+  const n = res.bidders, k = res.backedWinner;
+  out.push(k / n >= 0.6
+    ? `${k} of ${n} bidder${n > 1 ? 's' : ''} put their biggest bid on the winner. A clear verdict.`
+    : `Only ${k} of ${n} bidder${n > 1 ? 's' : ''} put their biggest bid on the winner. The room was split, so test again before you commit.`);
 
-  if (m) {
-    const avg = r.lots.map((_, i) => Math.round(res.teams.reduce((a, t) => a + t.split[i], 0) / m));
-    const gaps = avg.map((a, i) => Math.abs(a - res.shares[i]));
-    const g = argmax(gaps);
-    out.push(gaps[g] === 0
-      ? 'The team average matched the room exactly, lot for lot. Remarkable.'
-      : `Biggest gap: the team expected Lot ${g + 1} (${r.lots[g].maker}) to take ${avg[g]}% of points; the room gave it ${res.shares[g]}%. That's ${gaps[g]} points of blind spot.`);
-  } else {
-    const byMaker = {};
-    r.lots.forEach((l, i) => (byMaker[l.maker] = (byMaker[l.maker] || 0) + res.shares[i]));
-    out.push('Points by maker: ' + Object.entries(byMaker).map(([k, v]) => `${k} ${v}%`).join(', ') + '.');
-  }
+  const byMaker = {};
+  r.lots.forEach((l, i) => (byMaker[l.maker] = (byMaker[l.maker] || 0) + res.shares[i]));
+  const parts = Object.entries(byMaker).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${label(m)} ${v}%`);
+  out.push(`Points by maker: ${parts.join(', ')}. If that's not what your team expected, that's exactly what this test is for.`);
   return out;
 }
 
 
-/**
- * Compare-and-swap update on a room: only writes if every field in `expect` still has
- * the value we read. Lets several phones add estimates at once without overwriting
- * each other. Returns true if the write happened, false if someone changed it first.
- */
-export async function casUpdate(code, expect, patch) {
-  let q = sb.from('rooms').update(patch).eq('code', code);
-  for (const [k, v] of Object.entries(expect)) q = q.eq(k, typeof v === 'object' ? JSON.stringify(v) : v);
-  const { data, error } = await q.select('code');
-  if (error) throw error;
-  return data.length > 0;
-}
